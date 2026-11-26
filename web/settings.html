@@ -79,6 +79,12 @@
   .swatches{display:flex;flex-wrap:wrap;gap:10px}
   .swatches button{width:44px;height:44px;border-radius:50%;border:0;background:var(--c);cursor:pointer;box-shadow:inset 0 0 0 2px rgba(0,0,0,.12)}
   .swatches button[aria-pressed="true"]{box-shadow:0 0 0 3px var(--surface),0 0 0 5px var(--fg)}
+  /* 自選：彩虹圓點，點了開系統的取色器；選好之後變成那個顏色 */
+  .swatches .custom{position:relative;width:44px;height:44px;border-radius:50%;cursor:pointer;box-shadow:inset 0 0 0 2px rgba(0,0,0,.12);
+    background:conic-gradient(#ff375f,#ff9f0a,#ffd60a,#30d158,#5ac8fa,#0a84ff,#bf5af2,#ff375f)}
+  .swatches .custom.on{background:radial-gradient(var(--c) 0 62%,transparent 64%),conic-gradient(#ff375f,#ff9f0a,#ffd60a,#30d158,#5ac8fa,#0a84ff,#bf5af2,#ff375f);box-shadow:0 0 0 3px var(--surface),0 0 0 5px var(--fg)}
+  .swatches .custom:focus-within{outline:2px solid var(--accent);outline-offset:6px}
+  .swatches .custom input{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0;padding:0;cursor:pointer}
   .msg{font-size:13px;min-height:18px}
   .msg.ok{color:var(--ok-ink)}.msg.err{color:var(--crit-ink)}
   .row{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px;flex-wrap:wrap}
@@ -270,15 +276,29 @@ const colorName = Object.fromEntries((named || []).map((x) => [x.color, x.name])
 let color = me.color;
 $('#nick').value = me.nickname;
 $('#pvUser').textContent = '@' + me.username;
-function preview() {
+function avatarOnly() {
   const nick = $('#nick').value.trim() || me.nickname;
   $('#av').innerHTML = avatar({ nickname: nick, color });
   $('#pvName').textContent = nick;
-  $('#colors').innerHTML = colors.map((c) => `<button type="button" style="--c:${esc(c)}" data-c="${esc(c)}" aria-label="${esc(colorName[c] || '顏色')}" aria-pressed="${c === color}"></button>`).join('');
+}
+function preview() {
+  avatarOnly();
+  const custom = !colors.includes(color);
+  $('#colors').innerHTML = colors.map((c) => `<button type="button" style="--c:${esc(c)}" data-c="${esc(c)}" aria-label="${esc(colorName[c] || '顏色')}" aria-pressed="${c === color}"></button>`).join('')
+    + `<label class="custom${custom ? ' on' : ''}" style="--c:${custom ? esc(color) : 'transparent'}" title="自選顏色"><input type="color" value="${esc(color)}" aria-label="自選顏色"></label>`;
 }
 preview();
-$('#nick').oninput = preview;
+$('#nick').oninput = avatarOnly;
 $('#colors').onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) { color = b.dataset.c; preview(); } };
+// 自選：拖取色器時只更新外觀，不重畫整排（重畫會把開著的取色器關掉）
+$('#colors').oninput = (e) => {
+  if (e.target.type !== 'color') return;
+  color = e.target.value.toLowerCase();
+  document.querySelectorAll('#colors button').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+  const box = e.target.parentNode;
+  box.classList.add('on'); box.style.setProperty('--c', color);
+  avatarOnly();
+};
 $('#profileF').onsubmit = async (e) => {
   e.preventDefault();
   const m = $('#profileMsg');
