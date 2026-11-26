@@ -99,6 +99,15 @@ export async function start() {
     ? { top: 110, bottom: 168, left: 30, right: 30 }  // 手機：下面多 48px 是延伸到表單上方空白的那段（login.html --under）
     : { top: 200, bottom: 200, left: 80, right: formW() + 80 });
 
+  // 手機上正在打字（鍵盤開著）或地圖已經捲出畫面時先不換路線：iOS Safari 在輸入框有焦點時，
+  // 頁面只要重排（換路線名稱、進度條）就會把畫面捲回輸入框，填註冊表單時會一直被拉走。電腦版不受影響
+  let seen = true, typing = false;
+  new IntersectionObserver(([e]) => { seen = e.intersectionRatio > 0.25; }, { threshold: [0, 0.25, 0.5] }).observe($('.stage'));
+  document.addEventListener('focusin', (e) => { typing = !!e.target.closest?.('input,textarea,select'); });
+  document.addEventListener('focusout', () => { typing = false; });
+  const paused = () => innerWidth <= 900 && (typing || !seen);
+  const cycle = (i) => setInterval(() => { if (!paused()) show(i = (i + 1) % routes.length); }, SCENE_MS);
+
   function show(i) {
     cur = i;
     const r = routes[i];
@@ -126,20 +135,15 @@ export async function start() {
     if (reduce) {
       // 減少動態效果：不飛、不動，顯示全部路線，每 9 秒換一條的文字
       map.fitBounds(bbox(routes.flatMap((r) => r.coords)), { padding: innerWidth <= 900 ? 40 : { top: 40, bottom: 40, left: 40, right: formW() + 40 }, duration: 0 });
-      let i = 0; show(0);
-      setInterval(() => show(i = (i + 1) % routes.length), SCENE_MS);
+      show(0); cycle(0);
       return;
     }
-    let i = 0;
-    setTimeout(() => {
-      show(0);
-      setInterval(() => show(i = (i + 1) % routes.length), SCENE_MS);
-    }, 1200);
+    setTimeout(() => { show(0); cycle(0); }, 1200);
     // 隊伍點每秒只更新 20 次：每次 setData 都會讓整張 3D 地圖重畫，跟著螢幕 60 次會讓 GPU 一直滿載。
     // 點走得很慢（9 秒走完一條路），20 次看起來一樣順
     let lastTick = 0;
     const tick = (now) => {
-      if (now - lastTick >= 50 && map.getSource('lt') && cur >= 0 && performance.now() > t0) { lastTick = now; map.getSource('lt').setData(team()); }
+      if (now - lastTick >= 50 && !paused() && map.getSource('lt') && cur >= 0 && performance.now() > t0) { lastTick = now; map.getSource('lt').setData(team()); }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
