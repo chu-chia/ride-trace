@@ -86,6 +86,13 @@
   .colors button::after{content:"";position:absolute;inset:-5px}  /* 看起來 36px，可點 46px（間距 10px，不會蓋到隔壁） */
   .colors button.on{box-shadow:0 0 0 2px var(--fg)}
   .colors button.auto{box-shadow:0 0 0 2px var(--muted);border-style:dashed}
+  /* 自選：彩虹圓點，點了開系統的取色器；選好之後變成那個顏色 */
+  .colors .custom{position:relative;width:36px;height:36px;border-radius:50%;border:3px solid var(--bg);box-shadow:0 0 0 2px transparent;cursor:pointer;
+    background:conic-gradient(#ff375f,#ff9f0a,#ffd60a,#30d158,#5ac8fa,#0a84ff,#bf5af2,#ff375f)}
+  .colors .custom::after{content:"";position:absolute;inset:-5px}
+  .colors .custom.on{background:radial-gradient(var(--c) 0 60%,transparent 62%),conic-gradient(#ff375f,#ff9f0a,#ffd60a,#30d158,#5ac8fa,#0a84ff,#bf5af2,#ff375f);box-shadow:0 0 0 2px var(--fg)}
+  .colors .custom:focus-within{outline:2px solid var(--accent);outline-offset:3px}
+  .colors .custom input{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0;padding:0;cursor:pointer}
 
   /* 電腦版：地圖鋪滿整個畫面，表單那側用漸層蓋過去，不要中間一條硬邊 */
   @media (min-width:901px){
@@ -217,8 +224,10 @@ if (code) {
 // 顏色和設定頁同一組，從後端拿（UX-47）；沒挑的話後端依帳號編號輪流分配，大家不會都是藍色（UX-09）
 let PALETTE = [['#0a84ff', '藍'], ['#ff9f0a', '橘'], ['#30d158', '綠'], ['#bf5af2', '紫'], ['#ff375f', '桃紅'], ['#5ac8fa', '天藍'], ['#ffd60a', '黃'], ['#ac8e68', '棕'], ['#5e5ce6', '靛藍'], ['#00c7be', '薄荷']];
 let mode = 'login', color = null, autoColor = PALETTE[0][0];
+const isCustom = () => !!color && !PALETTE.some(([c]) => c === color);
 function drawColors() {
-  $('#colors').innerHTML = PALETTE.map(([c, n]) => `<button type="button" role="radio" aria-checked="${c === color}" style="--c:${c}" data-c="${c}" class="${c === color ? 'on' : (!color && c === autoColor ? 'auto' : '')}" aria-label="${n}${!color && c === autoColor ? '（目前自動分配的顏色）' : ''}"></button>`).join('');
+  $('#colors').innerHTML = PALETTE.map(([c, n]) => `<button type="button" role="radio" aria-checked="${c === color}" style="--c:${c}" data-c="${c}" class="${c === color ? 'on' : (!color && c === autoColor ? 'auto' : '')}" aria-label="${n}${!color && c === autoColor ? '（目前自動分配的顏色）' : ''}"></button>`).join('')
+    + `<label class="custom${isCustom() ? ' on' : ''}" style="--c:${isCustom() ? color : 'transparent'}" title="自選顏色"><input type="color" value="${color || autoColor}" aria-label="自選顏色"></label>`;
 }
 drawColors();
 api('/api/palette').then((p) => { PALETTE = p.named.map((x) => [x.color, x.name]); autoColor = p.next || autoColor; drawColors(); preview(); }).catch(() => {});
@@ -236,6 +245,16 @@ $('#colors').onclick = (e) => {
   color = b.dataset.c;
   drawColors();
   $('#colors').querySelector(`[data-c="${color}"]`)?.focus();
+  $('#colorsHint').textContent = '';
+  preview();
+};
+// 自選：拖取色器時只更新外觀，不重畫整排（重畫會把開著的取色器關掉）
+$('#colors').oninput = (e) => {
+  if (e.target.type !== 'color') return;
+  color = e.target.value.toLowerCase();
+  $$('#colors button').forEach((x) => { x.classList.remove('on', 'auto'); x.setAttribute('aria-checked', 'false'); });
+  const box = e.target.parentNode;
+  box.classList.add('on'); box.style.setProperty('--c', color);
   $('#colorsHint').textContent = '';
   preview();
 };
