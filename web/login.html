@@ -218,7 +218,7 @@ if (code) {
     $('#inviteHead').textContent = `${t.owner || '朋友'} 邀你加入「${t.name}」`;
     $('#inviteSub').textContent = t.status === 'ended' ? '這個行程已經結束，請跟團主要新的邀請碼'
       : `${t.status === 'live' ? '正在騎・' : ''}目前 ${t.member_count} 人，登入或建立帳號後會自動加入`;
-  }).catch((err) => { if (!err.net) $('#inviteSub').textContent = '這個邀請碼不存在或已過期（24 小時有效），請跟團主要新的'; });
+  }).catch((err) => { if (!err.net) $('#inviteSub').textContent = '這個邀請碼不存在或已過期，請團主打開行程頁一次（會重新生效）或給你新的'; });
 }
 
 // 顏色和設定頁同一組，從後端拿（UX-47）；沒挑的話後端依帳號編號輪流分配，大家不會都是藍色（UX-09）
