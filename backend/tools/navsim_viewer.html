@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>導航偏離模擬：舊邏輯 vs 新邏輯</title>
+<link rel="stylesheet" href="/web/vendor/maplibre-gl-5.24.0/maplibre-gl.css">
+<style>
+  :root { color-scheme: dark; --bg: #0f1115; --panel: #181b22; --line: #2a2f3a; --txt: #e8eaed; --mut: #9aa0a6; --blue: #3d9bff; --green: #30d158; --warn: #ff9f0a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--txt); font: 14px/1.5 -apple-system, "PingFang TC", sans-serif; height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; gap: 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  select, button { background: var(--panel); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font: inherit; cursor: pointer; }
+  button.on { border-color: var(--blue); color: var(--blue); }
+  input[type=range] { flex: 1; min-width: 200px; accent-color: var(--blue); }
+  .clock { font-variant-numeric: tabular-nums; min-width: 150px; color: var(--mut); }
+  main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); min-height: 0; }
+  .col { position: relative; background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+  .map { flex: 1; min-height: 0; }
+  .head { padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .head b { font-size: 15px; }
+  .head .rule { color: var(--mut); font-size: 12px; }
+  .sum { display: flex; gap: 18px; margin-top: 6px; }
+  .sum div { font-size: 12px; color: var(--mut); }
+  .sum em { display: block; font-style: normal; font-size: 20px; color: var(--txt); font-variant-numeric: tabular-nums; }
+  .card { position: absolute; top: 112px; left: 12px; right: 12px; max-width: 360px; background: rgba(24,27,34,.92); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; gap: 10px; align-items: center; backdrop-filter: blur(6px); }
+  .card i { font-style: normal; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: var(--blue); flex: none; }
+  .card.off i { background: var(--warn); }
+  .card.calc i { background: #5e5ce6; }
+  .card .d { font-weight: 600; }
+  .card .s { font-size: 12px; color: var(--mut); }
+  .log { position: absolute; bottom: 12px; left: 12px; right: 12px; max-width: 420px; max-height: 150px; overflow: auto; background: rgba(24,27,34,.92); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 12px; }
+  .log div { color: var(--mut); }
+  .log div.now { color: var(--txt); }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--mut); }
+  .legend span::before { content: ""; display: inline-block; width: 18px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; background: var(--c); }
+</style>
+</head>
+<body>
+<header>
+  <h1>導航偏離模擬</h1>
+  <select id="scen"></select>
+  <button id="play">播放</button>
+  <select id="speed"><option value="5">5 倍速</option><option value="10" selected>10 倍速</option><option value="20">20 倍速</option></select>
+  <button id="jump">跳到分岔路口前</button>
+  <input id="seek" type="range" min="0" max="1000" value="0">
+  <span class="clock" id="clock"></span>
+  <div class="legend"><span style="--c:#3d9bff">規劃路線</span><span style="--c:#30d158">重新規劃的路線</span><span style="--c:#ff9f0a">實際騎過</span><span style="--c:#555b66">實際軌跡（還沒騎到）</span></div>
+</header>
+<main>
+  <section class="col" data-m="old">
+    <div class="head"><b>舊邏輯（線上現在的版本）</b><div class="rule">離路線 150 m → 前端再等 10 秒 → 重算；冷卻 30 秒；iPhone 沒給車頭方向</div>
+      <div class="sum"></div></div>
+    <div class="map"></div><div class="card"></div><div class="log"></div>
+  </section>
+  <section class="col" data-m="new">
+    <div class="head"><b>新邏輯（這個分支）</b><div class="rule">門檻 2×GPS 精度（40～100 m）＋方向判斷，連續 2 點或偏很遠就重算；冷卻 10 秒；方向用前後點自己算</div>
+      <div class="sum"></div></div>
+    <div class="map"></div><div class="card"></div><div class="log"></div>
+  </section>
+</main>
+<script src="/web/vendor/maplibre-gl-5.24.0/maplibre-gl.js"></script>
+<script type="module">
+const Q = new URLSearchParams(location.search);
+const DATA = await (await fetch(`/data/navsim/trip${Q.get('trip') || '62'}.json`, { cache: 'no-store' })).json();
+const $ = (s, el = document) => el.querySelector(s);
+const line = (c) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c || [] } });
+const scenSel = $('#scen');
+DATA.scenarios.forEach((s, i) => scenSel.add(new Option(s.name, i)));
+scenSel.value = DATA.scenarios.findIndex((s) => !s.baseline);
+let S, t = 0, playing = false, last = 0;
+const cols = [...document.querySelectorAll('.col')].map((el) => ({ el, m: el.dataset.m }));
+let ready = 0;
+for (const c of cols) {
+  c.map = new maplibregl.Map({ container: $('.map', c.el), style: 'https://tiles.openfreemap.org/styles/dark', center: DATA.track[0], zoom: 15, attributionControl: false });
+  c.map.on('load', () => {
+    const add = (id, color, w, extra = {}) => {
+      c.map.addSource(id, { type: 'geojson', data: line() });
+      c.map.addLayer({ id, type: 'line', source: id, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': color, 'line-width': w, ...extra } });
+    };
+    add('track', '#555b66', 3, { 'line-dasharray': [1, 1.5] });
+    add('team', '#3d9bff', 6, { 'line-opacity': 0.85 });
+    add('nav', '#30d158', 6);
+    add('done', '#ff9f0a', 4);
+    c.map.addSource('me', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    c.map.addLayer({ id: 'me-acc', type: 'circle', source: 'me', paint: { 'circle-radius': ['get', 'r'], 'circle-color': '#ff9f0a', 'circle-opacity': 0.15 } });
+    c.map.addLayer({ id: 'me', type: 'circle', source: 'me', paint: { 'circle-radius': 7, 'circle-color': '#fff', 'circle-stroke-color': '#ff9f0a', 'circle-stroke-width': 3 } });
+    if (++ready === cols.length) load(+scenSel.value);
+  });
+}
+// 兩張地圖同步移動
+let syncing = false;
+cols.forEach((a) => a.map.on('move', () => {
+  if (syncing) return; syncing = true;
+  cols.forEach((b) => { if (b !== a) b.map.jumpTo({ center: a.map.getCenter(), zoom: a.map.getZoom(), bearing: a.map.getBearing(), pitch: a.map.getPitch() }); });
+  syncing = false;
+}));
+
+function load(i) {
+  S = DATA.scenarios[i];
+  const fr = S.new.frames;
+  S.T = fr[fr.length - 1].t;
+  for (const c of cols) {
+    c.map.getSource('track').setData(line(DATA.track));
+    c.map.getSource('team').setData(line(S.team));
+    const sm = S[c.m].summary || {};
+    $('.sum', c.el).innerHTML = S.baseline
+      ? `<div>重算次數（應該是 0）<em>${sm.reroutes} 次</em></div>`
+      : `<div>路口後判定偏離<em>${sm.detect_s ?? '—'} 秒</em></div><div>路口後換上新路線<em>${sm.reroute_s ?? '—'} 秒</em></div><div>這段時間騎了<em>${sm.reroute_m ?? '—'} m</em></div><div>總共重算<em>${sm.reroutes} 次</em></div>`;
+  }
+  const b = new maplibregl.LngLatBounds(); S.team.forEach((p) => b.extend(p)); DATA.track.forEach((p) => b.extend(p));
+  cols[0].map.fitBounds(b, { padding: 60, duration: 0 });
+  $('#jump').hidden = !S.junction;
+  seek(S.junction ? Math.max(0, S.junction.t - 40) : 0);
+}
+function idxAt(frames, tt) { let k = 0; while (k + 1 < frames.length && frames[k + 1].t <= tt) k++; return k; }
+function render() {
+  for (const c of cols) {
+    const R = S[c.m], k = idxAt(R.frames, t), f = R.frames[k];
+    const ev = R.events.filter((e) => e.t <= t);
+    // 目前生效的路線：最後一次 reroute（之後若 rejoin 就回到規劃路線）
+    let nav = null;
+    for (const e of ev) { if (e.kind === 'reroute') nav = e.coords; if (e.kind === 'rejoin') nav = null; }
+    c.map.getSource('nav').setData(line(nav));
+    c.map.setPaintProperty('team', 'line-opacity', nav ? 0.35 : 0.85);
+    c.map.getSource('done').setData(line(R.frames.slice(0, k + 1).map((x) => [x.lon, x.lat])));
+    const mpp = 156543.03 * Math.cos(f.lat * Math.PI / 180) / 2 ** c.map.getZoom();
+    c.map.getSource('me').setData({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: { r: Math.max(8, (f.acc || 10) / mpp) }, geometry: { type: 'Point', coordinates: [f.lon, f.lat] } }] });
+    const pend = ev.length && ev[ev.length - 1].kind === 'request';
+    const card = $('.card', c.el);
+    if (pend) { card.className = 'card calc'; card.innerHTML = '<i>…</i><div><div class="d">重新規劃中…</div><div class="s">從目前位置算路線</div></div>'; }
+    else if (f.offr) {
+      const wait = c.m === 'old' ? '再偏離一下就幫你重新規劃' : '馬上幫你重新規劃';
+      card.className = 'card off'; card.innerHTML = `<i>!</i><div><div class="d">偏離路線 ${f.off} m</div><div class="s">${wait}</div></div>`;
+    } else {
+      card.className = 'card'; card.innerHTML = `<i>↑</i><div><div class="d">${nav ? '照新路線走' : '照規劃路線走'}</div><div class="s">離路線 ${f.off} m・判斷門檻 ${f.lim} m${f.spd != null ? `・時速 ${Math.round(f.spd * 3.6)}` : ''}</div></div>`;
+    }
+    const label = { offroute: '判定偏離', request: '送出重算', reroute: '換上新路線', rejoin: '騎回規劃路線', fail: '重算失敗' };
+    const jt = S.junction?.t;
+    $('.log', c.el).innerHTML = (jt != null && t >= jt ? [{ t: jt, kind: 'jct' }] : []).concat(ev).sort((a, b) => a.t - b.t)
+      .map((e) => `<div class="${t - e.t < 3 ? 'now' : ''}">${fmt(e.t)}　${e.kind === 'jct' ? '經過該轉的路口（沒轉）' : label[e.kind]}${e.kind === 'offroute' && e.why === 'head' ? '（方向不對）' : ''}${e.kind === 'reroute' ? `：${e.km} km${e.heading != null ? `，帶車頭方向 ${Math.round(e.heading)}°` : '，沒有車頭方向'}` : ''}${jt != null && e.kind !== 'jct' && e.t >= jt ? `（路口後 ${(e.t - jt).toFixed(1)} 秒）` : ''}</div>`).join('') || '<div>還沒有事件</div>';
+  }
+  $('#seek').value = Math.round((t / S.T) * 1000);
+  $('#clock').textContent = `${fmt(t)} / ${fmt(S.T)}${S.junction ? `　路口 ${fmt(S.junction.t)}` : ''}`;
+}
+function fmt(s) { const m = Math.floor(s / 60), x = Math.floor(s % 60); return `${m}:${String(x).padStart(2, '0')}`; }
+function seek(tt) { t = Math.max(0, Math.min(S.T, tt)); render(); follow(); }
+function follow() {
+  const f = S.new.frames[idxAt(S.new.frames, t)];
+  cols[0].map.easeTo({ center: [f.lon, f.lat], duration: playing ? 300 : 0 });
+}
+function tick(now) {
+  if (playing) {
+    t += ((now - last) / 1000) * +$('#speed').value;
+    if (t >= S.T) { t = S.T; playing = false; $('#play').textContent = '播放'; $('#play').classList.remove('on'); }
+    render(); follow();
+  }
+  last = now; requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+$('#play').onclick = () => { playing = !playing; $('#play').textContent = playing ? '暫停' : '播放'; $('#play').classList.toggle('on', playing); if (playing) cols[0].map.easeTo({ zoom: 16, duration: 0 }); };
+$('#seek').oninput = (e) => seek((e.target.value / 1000) * S.T);
+$('#jump').onclick = () => { cols[0].map.jumpTo({ zoom: 16 }); seek(S.junction.t - 20); };
+scenSel.onchange = () => load(+scenSel.value);
+window.navsim = { seek, get t() { return t; } };
+</script>
+</body>
+</html>
