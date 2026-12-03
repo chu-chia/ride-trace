@@ -21,7 +21,7 @@ import time
 
 from redis.exceptions import ResponseError
 
-from . import events, footprint, traffic, weather
+from . import events, footprint, offroute, traffic, weather
 from .db import STATS_RULE_ARGS, K, advance_alert_ts, arrive, check_lag, r, update_stats
 from .importer import GROUP as IMPORT_GROUP, STREAM as IMPORT_STREAM, handle_import
 from .longterm import record_point
@@ -346,8 +346,7 @@ async def check_weather(tid: str, uid: str, f: dict):
 ROUTES: dict[str, tuple] = {}     # tid → (rid, coords, cum_km, 載入時間)
 LAST_IDX: dict[tuple, int] = {}   # (tid, uid) → 上次投影到的線段（下次先在附近找）
 LAST_PUB: dict[tuple, float] = {}
-OFF_ROUTE_M = 150                 # 離路線超過 150 m 算偏離
-BACK_ROUTE_M = 60                 # 回到 60 m 內算回到路線（遲滯）
+# 偏離判斷在 app/offroute.py（唯一判斷點）
 PROGRESS_PUB_S = 1.5
 
 
@@ -402,42 +401,55 @@ async def check_progress(tid: str, uid: str, f: dict):
     rt = await load_route(tid)
     if not rt:
         return
-    _, coords, cum, _ = rt
+    rid, coords, cum, _ = rt
     key = (tid, uid)
     lat, lon, ts = float(f["lat"]), float(f["lon"]), int(f["ts"])
     km, off, i = project(coords, cum, lat, lon, LAST_IDX.get(key))
     LAST_IDX[key] = i
+    skey = K.state(tid, uid)
+    raw = await r.hget(skey, "orst")
+    prev = json.loads(raw) if raw else None
+    acc = f.get("acc")
+    # 判斷對象：有個人路線就看個人路線，沒有就看全隊路線
+    j_coords, j_cum, j_i, j_km, j_off, j_key = coords, cum, i, km, off, f"team:{rid}"
     nkm = None
     nav = await load_navroute(tid, uid)
     if nav:
-        # 走個人路線：偏離與否看個人路線；全隊里程用「個人路線走了幾成」換算到 team_from～team_to 之間，
+        # 走個人路線：全隊里程用「個人路線走了幾成」換算到 team_from～team_to 之間，
         # 不直接投影（別條路投影到全隊路線上會跳來跳去，落隊／超前就會亂報）
-        _, ncoords, ncum, t_from, t_to, target, _ = nav
+        created, ncoords, ncum, t_from, t_to, target, _ = nav
         nkm, noff, ni = project(ncoords, ncum, lat, lon, LAST_IDX.get((tid, uid, "nav")))
         LAST_IDX[(tid, uid, "nav")] = ni
         total = ncum[-1] or 1
         if total - nkm <= NAV_ARRIVE_KM:
             await drop_navroute(tid, uid, f"到「{target}」，接回車隊路線", ts)
             nkm = None
-        elif noff > OFF_ROUTE_M and off < BACK_ROUTE_M:
+        elif offroute.back_on_team(noff, off, acc):
             await drop_navroute(tid, uid, "騎回車隊路線", ts)  # 自己騎回原本的路
             nkm = None
         else:
+            j_coords, j_cum, j_i, j_km, j_off, j_key = ncoords, ncum, ni, nkm, noff, f"nav:{created}"
             km, off = t_from + (t_to - t_from) * min(1.0, nkm / total), noff
+    st = offroute.step(prev, lat=lat, lon=lon, ts=ts, acc=acc, off=j_off,
+                       route_hd=offroute.route_bearing(j_coords, j_cum, j_i), route_key=j_key,
+                       remain_m=(j_cum[-1] - j_km) * 1000)
+    mhd = st["hd"] if st["hd"] is not None and st["spd"] >= 1 else ""
     async with r.pipeline(transaction=False) as p:
         p.hset(K.progress(tid), uid, round(km, 3))
-        p.hset(K.state(tid, uid), mapping={"route_km": round(km, 3), "off_m": round(off)})
+        p.hset(skey, mapping={"route_km": round(km, 3), "off_m": round(off), "offr": st["off"], "mhd": mhd,
+                              "orst": json.dumps(st, separators=(",", ":"))})
         await p.execute()
     # 偏離／回到路線：HSETNX／HDEL 的回傳值保證多個 worker 也只通知一次（走個人路線時，判斷的是個人路線）
-    if off > OFF_ROUTE_M:
+    if st["off"]:
         if await r.hsetnx(K.offroute(tid), uid, round(km, 2)):
             await events.emit(tid, "offroute", uid, f"偏離路線 {round(off)} m", ts=ts)
-    elif off < BACK_ROUTE_M and await r.hdel(K.offroute(tid), uid):
+    elif prev and prev.get("off") and await r.hdel(K.offroute(tid), uid):
         await events.emit(tid, "onroute", uid, "回到路線", ts=ts)
     now = time.time()
-    if now - LAST_PUB.get(key, 0) >= PROGRESS_PUB_S:
+    changed = st["off"] != (prev or {}).get("off")  # 偏離狀態一變就馬上推，不等節流
+    if changed or now - LAST_PUB.get(key, 0) >= PROGRESS_PUB_S:
         LAST_PUB[key] = now
-        msg = {"kind": "progress", "uid": uid, "km": round(km, 3), "off_m": round(off)}
+        msg = {"kind": "progress", "uid": uid, "km": round(km, 3), "off_m": round(off), "offr": st["off"]}
         if nkm is not None:
             msg["nkm"] = round(nkm, 3)  # 個人路線上的里程（轉彎提示用）
         await events.publish(tid, msg)
