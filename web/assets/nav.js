@@ -519,12 +519,12 @@ function ui(R, P, ni, toTurn) {
     const n2 = R.maneuvers[i + 1];
     c.classList.toggle('has-then', !!(isLive && !done && n2 && manS[i + 1] - manS[i] < 600));
   });
-  // 偏離中（後端也用 150 公尺）：目前這張轉彎卡改成灰色「偏離路線」，轉彎語音先停；重算由 trip-extra.js 處理
-  const lc = cards[live - 1], offNow = !PRE && st.off > 150;
+  // 偏離中（後端 app/offroute.py 判斷，看 offr）：目前這張轉彎卡改成灰色「偏離路線」，轉彎語音先停；重算由 trip-extra.js 處理
+  const lc = cards[live - 1], offNow = !PRE && !!X.prog[S.me]?.offr;
   if (lc && offNow) {
     lc.classList.add('off'); setHTML(lc.querySelector('.turn-dist'), '');
     setText(lc.querySelector('.turn-verb'), `偏離路線 ${fmtDist(st.off)}`);
-    setText(lc.querySelector('.turn-road'), X.rerouting ? '重新規劃中…' : '再偏離一下就幫你重新規劃');
+    setText(lc.querySelector('.turn-road'), X.rerouting ? '重新規劃中…' : '回到藍色路線上就會繼續提示');
   }
   if (st.view == null || (st.peek == null && st.view !== live)) { st.view = live; placeTrack(true); }
   // 速限（路線裡有 OSM 速限的路段才顯示）
@@ -564,7 +564,7 @@ addEventListener('qiji:msg', (e) => {
     case 'lost': if (!mine) { showBanner('warn', `${esc(who)} 失聯${g()}`, '查看', 6000, () => focusMate(uid)); say(`${who}失聯`); } break;
     case 'stuck': if (!mine) { showBanner('info', `${esc(who)} 停車很久了${g()}`, '查看', 5000, () => focusMate(uid)); say(`${who}停車了`); } break;
     case 'behind': if (!mine) { showBanner('info', esc(msg.text || `${who} 落後了`), '設集合點', 8000, setMeet); say(`${who}落後了`); } break;
-    case 'offroute': if (mine) { showBanner('warn', '已偏離路線<br><small>再偏離 10 秒就幫你從目前位置重新規劃</small>', null, 4000); say('已偏離路線'); } break;
+    case 'offroute': if (mine) { showBanner('warn', '已偏離路線<br><small>正在從目前位置重新規劃</small>', null, 4000); say('已偏離路線'); } break;
     case 'reroute': if (mine) { showBanner('info', `${esc(msg.text || '已重新規劃')}<br><small>虛線是車隊的路線，到了就接回</small>`, null, 8000); say('已重新規劃'); } break;
     case 'route': if (!mine && /改了路線/.test(msg.text || '')) { showBanner('info', `${esc(who)} ${esc(msg.text)}`, null, 8000); say(`${who}改了路線`); } break;
     case 'onroute': if (mine) { showBanner('info', '已接回車隊路線', null, 5000); say('已接回車隊路線'); } break;
