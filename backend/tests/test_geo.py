@@ -2,7 +2,7 @@
 import math
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from app import geo
@@ -142,17 +142,29 @@ def test_投影結果在路線範圍內(pts_m, n, e, hint):
     assert off >= 0
 
 
-@given(st.lists(st.tuples(st.floats(-3000, 3000), st.floats(-3000, 3000)), min_size=2, max_size=30), st.data())
-def test_站在路線頂點上_離路線不超過30公尺(pts_m, data):
-    """沒有 hint 時會在「最近距離 +30 m」內取路線最前面的一段（ced9c30），所以回報的距離最多比真正最近多 30 m；
-    有 hint 時取最近的，站在頂點上就是 0。"""
+def brute_min_m(coords, lat, lon):
+    """到整條路線的最短距離（和 project_on_route 一樣用局部平面近似）。"""
+    kx, ky = 111320 * math.cos(math.radians(lat)), 110540
+    best = float("inf")
+    for (x1, y1), (x2, y2) in zip(coords, coords[1:]):
+        ax, ay, bx, by = (x1 - lon) * kx, (y1 - lat) * ky, (x2 - lon) * kx, (y2 - lat) * ky
+        dx, dy = bx - ax, by - ay
+        L2 = dx * dx + dy * dy
+        t = 0.0 if L2 == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / L2))
+        best = min(best, math.hypot(ax + t * dx, ay + t * dy))
+    return best
+
+
+@given(st.lists(st.tuples(st.floats(-3000, 3000), st.floats(-3000, 3000)), min_size=2, max_size=30),
+       st.floats(-4000, 4000), st.floats(-4000, 4000), st.floats(0, 30))
+def test_離路線距離就是到整條路線的最短距離_不受挑哪一段影響(pts_m, n, e, reached):
+    """12-09：沒有 hint（取最前面一段）或有 hint（取里程接得上的一段）時，距離都要是真正最近的，
+    不然偏離判斷會多算最多 30 m。"""
     coords, cum = route(pts_m)
-    k = data.draw(st.integers(0, len(coords) - 1))
-    lon, lat = coords[k]
-    _, off, _ = geo.project_on_route(coords, cum, lat, lon)
-    assert off <= 30 + 0.01
-    _, off, _ = geo.project_on_route(coords, cum, lat, lon, hint=max(0, k - 1))
-    assert off < 0.01
+    lat, lon = offset(LAT0, LON0, n, e)
+    expect = brute_min_m(coords, lat, lon)
+    assert geo.project_on_route(coords, cum, lat, lon)[1] == pytest.approx(expect, abs=1e-6)
+    assert geo.project_on_route(coords, cum, lat, lon, 0, reached)[1] == pytest.approx(expect, abs=1e-6)
 
 
 def test_來回同一條路_沒有上次位置時取去程():
@@ -165,11 +177,45 @@ def test_來回同一條路_沒有上次位置時取去程():
     assert off < 1
 
 
-@pytest.mark.xfail(strict=True, reason="反例（12-09 找到，待修）：有 hint 時仍取全域最近，回程上 GPS 偏 2 m 就跳回去程，進度差 2 km")
-def test_來回同一條路_有上次位置時跟著上次的路段():
-    """上一點已經在回程（segment 1），這一點 GPS 往西偏 2 m：應該還在回程 3 km 處。"""
+@pytest.mark.parametrize("east", [-2, 0, 2])
+def test_來回同一條路_上一點在回程_GPS往哪邊飄都留在回程(east):
+    """12-09 反例：原本有 hint 時仍取全域最近，回程上 GPS 往西偏 2 m 就跳回去程，進度從 3 km 變 1 km。"""
     coords, cum = route([(0, 0), (2000, 0), (0, 0.5)])
-    lat, lon = offset(LAT0, LON0, 1000, -2)
-    km, _, i = geo.project_on_route(coords, cum, lat, lon, hint=1)
+    lat, lon = offset(LAT0, LON0, 1000, east)
+    km, _, i = geo.project_on_route(coords, cum, lat, lon, hint=1, reached_km=cum[1] + 0.98)
     assert i == 1
-    assert km == pytest.approx(3.0, abs=0.01)
+    assert km == pytest.approx((cum[1] + cum[2]) / 2, abs=0.005)   # 回程的中點
+
+
+@settings(max_examples=60)
+@given(out_m=st.floats(500, 3000), step_m=st.floats(5, 60), noise=st.lists(st.floats(-8, 8), min_size=400, max_size=400),
+       gap=st.floats(0, 3))
+def test_沿著來回路線騎_進度一路往前不會跳段(out_m, step_m, noise, gap):
+    """去程、回程是同一條路（相隔 gap 公尺），每一點 GPS 左右飄 8 m 內：
+    照 worker 的方式帶上一點的線段與里程，進度只會往前（折返點最多先退 BACK_KM），最後停在路線終點附近。"""
+    coords, cum = route([(0, 0), (out_m / 2, 0), (out_m, 0), (out_m / 2, gap), (0, gap)])
+    total = cum[-1]
+    hint = pkm = None
+    s, k, kms = 0.0, 0, []
+    while s <= total * 1000:
+        along = s if s <= out_m else 2 * out_m - s
+        lat, lon = offset(LAT0, LON0, along, noise[k % len(noise)])
+        km, _, hint = geo.project_on_route(coords, cum, lat, lon, hint, pkm)
+        pkm = max(km, pkm or 0.0)          # 跟 worker 一樣記到過最遠的里程
+        kms.append(km)
+        s += step_m
+        k += 1
+    peak = 0.0
+    for km in kms:
+        assert km >= peak - geo.BACK_KM - 0.002
+        peak = max(peak, km)
+    assert kms[-1] >= total - (step_m + 30) / 1000
+
+
+@given(st.lists(st.tuples(st.floats(-3000, 3000), st.floats(-3000, 3000)), min_size=2, max_size=30), st.data())
+def test_站在路線頂點上_離路線趨近零(pts_m, data):
+    coords, cum = route(pts_m)
+    k = data.draw(st.integers(0, len(coords) - 1))
+    lon, lat = coords[k]
+    assert geo.project_on_route(coords, cum, lat, lon)[1] < 0.01
+    assert geo.project_on_route(coords, cum, lat, lon, max(0, k - 1), cum[k])[1] < 0.01
