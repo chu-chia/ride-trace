@@ -200,3 +200,34 @@ def test_Traccar_缺欄位400(client):
 ])
 def test_SOS警報欄位各種位置(q, body, expect):
     assert ing._alarm(q, body) == expect
+
+
+weird = st.one_of(st.none(), st.floats(allow_nan=True, allow_infinity=True))
+
+
+@settings(max_examples=150, deadline=None)
+@given(alt=weird, speed=weird, heading=weird, acc=weird, batt=weird)
+def test_各欄位帶NaN或無限大_不會寫進軌跡與統計(alt, speed, heading, acc, batt):
+    """OsmAnd 協定的 query string 用 float() 解析，"nan"、"inf" 都進得來。軌跡裡不能有 nan／inf，
+    worker 的統計 Lua 也要照常（不會因為 acc 是 nan 而出錯）。"""
+    import math
+
+    from app import db
+
+    reset()
+    asyncio.run(live_trip())
+    t = now_ms() - 60_000
+    for k in range(2):
+        send(ts=t + k * 5_000, lat=25.04 + k * 0.001, alt=alt, speed=speed, heading=heading, acc=acc, batt=batt)
+    rows = asyncio.run(FAKE.xrange(K.track(TID, UID)))
+    for _, f in rows:
+        for key in ("alt", "speed", "heading", "acc", "batt"):
+            if key in f:
+                assert math.isfinite(float(f[key])), (key, f[key])
+    # worker.handle_stats 的呼叫方式
+    for _, f in rows:
+        kmh = float(f["speed"]) * 3.6 if f.get("speed") else -1
+        asyncio.run(db.update_stats(keys=[K.stats(TID, UID)], args=[f["ts"], f["lat"], f["lon"], kmh, f.get("acc") or -1,
+                                                                    *db.STATS_RULE_ARGS]))
+    km = asyncio.run(FAKE.hget(K.stats(TID, UID), "km"))
+    assert km is None or math.isfinite(float(km))
