@@ -118,7 +118,7 @@ if prev[1] then
     end
   end
 end
-if kmh >= 0 and kmh <= MAX_KMH and kmh > tonumber(redis.call('HGET', KEYS[1], 'max_kmh') or '0') then
+if kmh >= 0 and kmh < MAX_KMH and kmh > tonumber(redis.call('HGET', KEYS[1], 'max_kmh') or '0') then
   redis.call('HSET', KEYS[1], 'max_kmh', kmh)
 end
 if move_anchor then redis.call('HSET', KEYS[1], 'ts', ARGV[1], 'lat', ARGV[2], 'lon', ARGV[3]) end
