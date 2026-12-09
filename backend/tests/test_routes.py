@@ -158,3 +158,46 @@ def test_同團撞色_只換顏色不換人_新顏色都在色盤裡(colors):
     dedupe_colors(members)
     assert [m["uid"] for m in members] == [str(i) for i in range(len(colors))]
     assert all(m["color"] in PALETTE for m in members)
+
+
+# ---- worker 的進度投影（12-09：來回路線不跳段、換路線重新起算） ----
+
+def test_worker進度_沿來回路線騎不跳段_換路線重新起算(fake_redis, monkeypatch):
+    import asyncio
+
+    from app import worker
+    from app.db import K
+    from tests.test_geo import route
+    from tests.tracks import LAT0, LON0, offset
+
+    coords, cum = route([(0, 0), (1000, 0), (0, 1)])       # 往北 1 km 再折回
+    current = {"rid": "r1"}
+
+    async def fake_route(tid):
+        return current["rid"], coords, cum, 0
+
+    async def none(*a, **kw):
+        return None
+
+    monkeypatch.setattr(worker, "load_route", fake_route)
+    monkeypatch.setattr(worker, "load_navroute", none)
+    monkeypatch.setattr(worker.events, "publish", none)
+    monkeypatch.setattr(worker.events, "emit", none)
+    worker.LAST_IDX.clear()
+
+    def ride(along_m, east_m, k):
+        lat, lon = offset(LAT0, LON0, along_m, east_m)
+        f = {"lat": lat, "lon": lon, "ts": 1_700_000_000_000 + k * 2_500, "acc": 5}
+        asyncio.run(worker.check_progress("t1", "u1", f))
+        return float(asyncio.run(fake_redis.hget(K.progress("t1"), "u1")))
+
+    kms = [ride(s if s <= 1000 else 2000 - s, (-2, 2)[k % 2], k) for k, s in enumerate(range(0, 2001, 20))]
+    peak = 0.0
+    for km in kms:
+        assert km >= peak - 0.032
+        peak = max(peak, km)
+    assert kms[50] == pytest.approx(cum[1], abs=0.005)        # 折返點
+    assert kms[75] == pytest.approx((cum[1] + cum[2]) / 2, abs=0.01)   # 回程中點（GPS 左右飄 2 m）
+
+    current["rid"] = "r2"                                     # 換了路線：最遠里程不能沿用，回到 500 m 處要算去程
+    assert ride(500, 0, 999) == pytest.approx(cum[1] / 2, abs=0.005)

@@ -92,7 +92,7 @@ async def make_scenarios(pts, n_want=3):
 async def simulate(pts, team, mode):
     """mode＝old／new。回傳每個點的狀態與事件。"""
     active, active_id, nav_n = team, "team", 0
-    hint, st = None, None
+    hint, st, reached = None, None, None
     off_since, last_reroute, pending = None, -1e9, None
     frames, events = [], []
     t0 = pts[0]["ts"]
@@ -106,7 +106,9 @@ async def simulate(pts, team, mode):
             pending = None
             if mode == "new":
                 st = dict(st or {}, n=0, off=0)
-        km, off, hint = project_on_route(active["coords"], active["cum_km"], p["lat"], p["lon"], hint)
+        # 跟 worker 一樣帶上一點的線段與到過最遠的里程（換路線時 hint 歸 None，最遠里程也重算）
+        reached = None if hint is None else max(reached or 0.0, km)
+        km, off, hint = project_on_route(active["coords"], active["cum_km"], p["lat"], p["lon"], hint, reached)
         tkm, toff, _ = project_on_route(team["coords"], team["cum_km"], p["lat"], p["lon"])
         # 走個人路線時騎回全隊路線（跟 worker 一樣的規則）
         if active_id != "team":
