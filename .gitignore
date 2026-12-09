@@ -15,3 +15,5 @@ web/deployed.json
 web/assets/_*
 *.egg-info/
 _site/
+.hypothesis/
+.pytest_cache/
