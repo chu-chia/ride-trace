@@ -231,3 +231,21 @@ def test_各欄位帶NaN或無限大_不會寫進軌跡與統計(alt, speed, hea
                                                                     *db.STATS_RULE_ARGS]))
     km = asyncio.run(FAKE.hget(K.stats(TID, UID), "km"))
     assert km is None or math.isfinite(float(km))
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.lists(st.tuples(st.integers(1_000, 7_200_000), st.floats(-0.01, 0.01), st.floats(-0.01, 0.01),
+                          st.one_of(st.none(), st.floats(1, 120))), min_size=1, max_size=30))
+def test_迷霧總表等於各日各時段格子的聯集(steps):
+    """fog:{uid}:all 和 fog:{uid}:{日}:{時段} 要一致（足跡頁看總表，時段篩選看分表）；跨午夜、跨時段、精度差的點都一樣。"""
+    reset()
+    t, lat, lon = now_ms() - 20 * 3600_000, 25.04, 121.56
+    for gap, dlat, dlon, acc in steps:
+        t += gap
+        lat, lon = lat + dlat, lon + dlon
+        if t > now_ms():
+            break
+        send(ts=t, lat=lat, lon=lon, acc=acc)
+    keys = [k for k in asyncio.run(FAKE.keys(f"fog:{UID}:*")) if not k.endswith(":all")]
+    union = set().union(*[asyncio.run(FAKE.smembers(k)) for k in keys]) if keys else set()
+    assert asyncio.run(FAKE.smembers(f"fog:{UID}:all")) == union
