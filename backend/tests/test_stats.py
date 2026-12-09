@@ -52,6 +52,17 @@ def test_回放摘要和geo_step算出同樣的里程與移動時間(pts):
     assert s["moving_ms"] == int(py_mv * 1000)
 
 
+@settings(max_examples=150, deadline=None)
+@given(ride())
+def test_即時統計Lua和回放摘要的極速一樣(pts):
+    """12-09 反例：Lua 有算第一個點和瞬移那一步的回報速度，回放摘要沒算，騎乘中和結束後的極速對不上。"""
+    _, _, _, lua_max, _ = asyncio.run(lua_feed(pts))
+    rows = [[ts, lat, lon, None, kmh, None, acc] for ts, lat, lon, kmh, acc in pts]
+    s = summarize(rows)
+    if any(kmh is not None for *_, kmh, _ in pts):
+        assert s["max_kmh"] == round(lua_max, 1)
+
+
 @settings(max_examples=100, deadline=None)
 @given(ride(), st.randoms(use_true_random=False))
 def test_即時統計_重送與亂序的舊點不會重複計算(pts, rnd):
@@ -77,9 +88,10 @@ def test_即時統計_精度差的點只算點數不算里程():
     assert km == pytest.approx(geo.haversine_m(25.0, 121.5, 25.0005, 121.5), abs=1e-3)
 
 
-def test_即時統計_極速不收超過250的速度():
+def test_即時統計_極速不收250以上的速度():
     t = 1_700_000_000_000
-    applied, _, _, mx, _ = asyncio.run(lua_feed([(t, 25.0, 121.5, 300.0, 5), (t + 5_000, 25.0, 121.5, 88.0, 5)]))
+    applied, _, _, mx, _ = asyncio.run(lua_feed([(t, 25.0, 121.5, 300.0, 5), (t + 5_000, 25.0, 121.5, 250.0, 5),
+                                                 (t + 10_000, 25.0, 121.5, 88.0, 5)]))
     assert mx == 88.0
 
 
