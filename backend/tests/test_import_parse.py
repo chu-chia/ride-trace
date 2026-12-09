@@ -44,8 +44,6 @@ json_val = st.recursive(scalars, lambda c: st.one_of(st.lists(c, max_size=4),
                         max_leaves=25)
 
 
-@pytest.mark.xfail(strict=True, reason="反例（12-09 找到，待修）：{'locations': True}、{'timelineObjects': [None]} 等結構會丟 "
-                                       "TypeError／AttributeError，ZIP 裡一個這樣的子檔就讓整包匯入失敗")
 @settings(max_examples=400, suppress_health_check=[HealthCheck.too_slow])
 @given(st.one_of(st.dictionaries(st.sampled_from(KEYS), json_val, max_size=4), st.lists(json_val, max_size=4)))
 def test_任意JSON只會回結果或看不懂的錯誤(obj):
@@ -70,9 +68,12 @@ def test_任意GPX軌跡點(pts):
 
 
 def test_ZIP裡一個子檔看不懂_其他照樣匯入():
+    """12-09 反例：{"locations": true} 這種結構原本丟 TypeError，整包 ZIP 匯入失敗。"""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr("settings.json", '{"foo": 1}')
+        z.writestr("other/locations.json", '{"locations": true}')
+        z.writestr("Semantic/2026_DECEMBER.json", '{"timelineObjects": [null]}')
         z.writestr("Records.json", json.dumps({"locations": [
             {"latitudeE7": 250330000, "longitudeE7": 1215654000, "timestamp": "2026-12-09T01:02:03Z"}]}))
     res = parse_any("takeout.zip", buf.getvalue())
@@ -93,3 +94,25 @@ def test_Records_精度差於200公尺的點不要():
 ])
 def test_時間戳格式(raw, expect):
     assert _ts(raw) == expect
+
+
+@pytest.mark.parametrize("obj", [{"locations": True}, {"timelineObjects": [None]}, {"semanticSegments": [1]},
+                                 {"rawSignals": [{"position": "x"}]}, [{"startTime": "2026-12-09T01:00:00Z", "timelinePath": [3]}]])
+def test_結構不對的JSON_回看不懂的錯誤(obj):
+    with pytest.raises(ImportError_) as e:
+        parse_any("x.json", json.dumps(obj).encode())
+    assert str(e.value) == "看不懂這個 JSON 的內容格式"
+
+
+@pytest.mark.parametrize("ele", ["nan", "inf", "-inf", "abc", ""])
+def test_GPX海拔是NaN或無限大_當成0(ele):
+    """12-09 反例：<ele>nan</ele> 原本照收，寫進足跡後爬升與最高海拔都變 NaN。"""
+    gpx = (f'<gpx><trk><trkseg><trkpt lat="25.0" lon="121.5"><time>2026-12-09T01:02:03Z</time><ele>{ele}</ele>'
+           '</trkpt></trkseg></trk></gpx>').encode()
+    assert parse_any("a.gpx", gpx)["points"] == [(1_796_778_123_000, 25.0, 121.5, 0.0)]
+
+
+def test_KML座標海拔是nan_當成0():
+    kml = (b'<kml><Placemark><TimeStamp><when>2026-12-09T01:02:03Z</when></TimeStamp>'
+           b'<Point><coordinates>121.5,25.0,nan</coordinates></Point></Placemark></kml>')
+    assert parse_any("a.kml", kml)["points"] == [(1_796_778_123_000, 25.0, 121.5, 0.0)]
