@@ -19,6 +19,11 @@ PALETTE_NAMED = [("#0a84ff", "藍"), ("#ff9f0a", "橘"), ("#30d158", "綠"), ("#
 PALETTE = [c for c, _ in PALETTE_NAMED]
 
 
+def pick_color(c: str | None) -> str | None:
+    """頭像顏色：預設色或自選色（#rrggbb）都收，存小寫；格式不對回 None（不寫進 CSS，避免注入）"""
+    return c.lower() if c and re.fullmatch(r"#[0-9a-fA-F]{6}", c) else None
+
+
 def hash_pw(pw: str) -> str:
     salt = secrets.token_bytes(16)
     h = hashlib.scrypt(pw.encode(), salt=salt, n=2**14, r=8, p=1)
@@ -109,7 +114,7 @@ async def register(body: RegisterIn, request: Request, resp: Response):
     # SET NX：帳號已存在就失敗，順便擋掉同時註冊同一個帳號
     if not await r.set(K.username(name), uid, nx=True):
         raise HTTPException(409, "這個帳號已經有人用了")
-    color = body.color if body.color in PALETTE else PALETTE[int(uid) % len(PALETTE)]
+    color = pick_color(body.color) or PALETTE[int(uid) % len(PALETTE)]
     await r.hset(K.user(uid), mapping={
         "username": name,
         "nickname": (body.nickname or name).strip()[:12],
@@ -166,8 +171,8 @@ async def update_me(body: ProfileIn, uid: str = Depends(current_uid)):
     patch = {}
     if body.nickname and body.nickname.strip():
         patch["nickname"] = body.nickname.strip()[:12]
-    if body.color in PALETTE:
-        patch["color"] = body.color
+    if color := pick_color(body.color):
+        patch["color"] = color
     if patch:
         await r.hset(K.user(uid), mapping=patch)
     return await public_user(uid)
