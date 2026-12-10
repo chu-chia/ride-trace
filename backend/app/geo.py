@@ -29,6 +29,13 @@ def haversine_m(lat1, lon1, lat2, lon2):
     return 2 * r * math.asin(math.sqrt(min(1.0, a)))
 
 
+def approx_m(lat1, lon1, lat2, lon2):
+    """短距離（幾公里內）用平面近似：誤差遠小於 GPS 精度，比 haversine 快幾倍。只給畫線切段這類門檻判斷用；
+    里程、統計一律用 haversine_m。"""
+    k = 6371000.0 * math.pi / 180          # 和 haversine_m 同一個地球半徑，兩者才對得上
+    return k * math.hypot((lon2 - lon1) * math.cos(math.radians((lat1 + lat2) / 2)), lat2 - lat1)
+
+
 def bearing_deg(lat1, lon1, lat2, lon2):
     p1, p2 = math.radians(lat1), math.radians(lat2)
     dl = math.radians(lon2 - lon1)
@@ -85,15 +92,17 @@ def day_key(ts_ms):
     return local_dt(ts_ms).strftime("%Y%m%d")
 
 
+# 台北時間的小時 → 時段（4–8 清晨、8–17 白天、17–20 傍晚、其餘夜間）
+_BUCKET_OF_HOUR = tuple("dawn" if 4 <= h < 8 else "day" if 8 <= h < 17 else "dusk" if 17 <= h < 20 else "night" for h in range(24))
+
+
+def local_hour(ts_ms):
+    """台北時間的小時。台灣固定 +8、沒有日光節約，直接用整數算（足跡線一次要算十幾萬點，datetime 太慢）。"""
+    return (int(ts_ms) // 3_600_000 + 8) % 24
+
+
 def bucket_of(ts_ms):
-    h = local_dt(ts_ms).hour
-    if 4 <= h < 8:
-        return "dawn"
-    if 8 <= h < 17:
-        return "day"
-    if 17 <= h < 20:
-        return "dusk"
-    return "night"
+    return _BUCKET_OF_HOUR[local_hour(ts_ms)]
 
 
 def segment_cells(prev, cur):
