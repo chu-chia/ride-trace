@@ -15,7 +15,7 @@ const SAT = {
     { id: 'sat', type: 'raster', source: 'sat' },
   ],
 };
-export const STYLES = {
+const STYLES = {
   dark: { name: '深色', url: 'https://tiles.openfreemap.org/styles/dark' },
   sat: { name: '衛星', url: SAT },
   light: { name: '淺色', url: 'https://tiles.openfreemap.org/styles/liberty' },
