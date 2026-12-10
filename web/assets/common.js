@@ -198,6 +198,10 @@ export function toast(text, { icon = '騎', color = '#d9500f', sub = '', action 
 }
 
 // 訊號弱：移動中 30 秒沒新點；停著（< 5 km/h）3 分鐘（停著時手機本來就少送，甚至休眠不送；10 分鐘才算失聯）
+// 隊伍狀態的速度分級：1 km/h 以下才算停車；1～5 km/h 是牽車、塞車、慢慢找路（6748400：以前 4 km/h 也寫「停車中」）
+export const speedState = (kmh) => (kmh < 1 ? 'rest' : kmh < 5 ? 'slow' : 'ride');
+// 和隊友的路線距離（正＝在前面）：30 公尺內寫「就在你附近」（933c526），1 公里以上用公里
+export const fmtGap = (g) => { const a = Math.abs(g); const d = a >= 1000 ? `${(a / 1000).toFixed(1)} 公里` : `${Math.round(a / 10) * 10} 公尺`; return a < 30 ? '就在你附近' : `${g > 0 ? '前' : '後'} ${d}`; };
 export const isWeak = (s) => Date.now() - (+s.seen || +s.ts) > ((+s.speed || 0) * 3.6 < 5 ? 180000 : 30000);
 
 // 騎士標記的落隊光暈：flagged＝有落隊／超前旗標；超過門檻越多越紅（剛超過黃、超過兩倍門檻就是紅）
