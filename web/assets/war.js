@@ -1,10 +1,11 @@
 // 戰情室（規格 4.7，電腦大螢幕）：3D 地圖自動運鏡（框住全隊＋慢慢旋轉）、隊員卡片牆、事件資訊流、
 // 行程進度條＋海拔剖面。資料和行程頁一樣走 WebSocket（Pub/Sub）。
-import { api, tripGate, $, esc, avatar, initialOf, inkOn, clock, dur, ago, teamTable, press, setLabel, liquidGlass, sheetDrag, smoothPad, frameGate, LOW_POWER, gapGlow, parkedJitter, reduceMotion, markFocus, isWeak, eventFilter, WATCH, morphPanel } from '/assets/common.js';
+import { api, tripGate, $, esc, avatar, initialOf, inkOn, clock, dur, teamTable, press, setLabel, liquidGlass, sheetDrag, smoothPad, frameGate, LOW_POWER, gapGlow, parkedJitter, reduceMotion, markFocus, eventFilter, WATCH, morphPanel } from '/assets/common.js';
 import { createMap, addCompass, styleMenu } from '/assets/mapbase.js';
 import { cameraGestures, resumeMs } from '/assets/gestures.js';
 import { liveSocket } from '/assets/livesock.js';
 import { trailChangeDetector } from '/assets/trail-change.js';
+import { clamp, numeric, arrivedAt, riderStatus, isOff, routeKm, recentSpeed, routeGeo as routeGeoOf, trailsGeo as trailsGeoOf, addRouteLayers, fetchConditions } from '/assets/war-core.js';
 
 const tid = new URLSearchParams(location.search).get('id');
 await tripGate(tid);  // 錯誤 id／非成員／被移出／沒登入：錯誤畫面或登入頁（UX-02）
@@ -22,7 +23,6 @@ const stage = $('#stage');
 // 舊的手機抽屜、直式電腦版的程式還留著，但 mobile／deskPortrait 永遠是 false，不會啟用
 const mobile = matchMedia('not all');
 const deskPortrait = () => false;
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const snap = (v) => Math.round(v / 12) * 12;
 let editing = false, topLayer = 5;
 // ---------- 收合靠邊 ----------
@@ -243,15 +243,11 @@ function upsert(u, state = {}) {
   return m;
 }
 const trailChanged = trailChangeDetector();
-const trailsGeo = () => ({ type: 'FeatureCollection', features: [...S.members.values()].filter((m) => m.trail.length > 1).map((m) => ({
-  type: 'Feature', properties: { color: m.u.color }, geometry: { type: 'LineString', coordinates: m.pos ? [...m.trail, m.pos] : m.trail } })) });
-const routeGeo = () => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: S.route?.coords || [] } });
+const trailsGeo = () => trailsGeoOf(S.members);
+const routeGeo = () => routeGeoOf(S.route);
 M.onStyle(() => {
   trailChanged.reset();
-  if (!map.getSource('route')) map.addSource('route', { type: 'geojson', data: routeGeo() });
-  if (!map.getLayer('route')) map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#3d9bff', 'line-width': 6, 'line-opacity': 0.85 } });
-  if (!map.getSource('trails')) map.addSource('trails', { type: 'geojson', data: trailsGeo() });
-  if (!map.getLayer('trails')) map.addLayer({ id: 'trails', type: 'line', source: 'trails', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 4 } });
+  addRouteLayers(map, S.route, S.members);
   bigLabels();
   S.styleReady = true;
 });
@@ -377,48 +373,13 @@ function fitLast() {
 
 /* ---------- 騎士資訊與下一站 ETA ---------- */
 const fmtKm = (km) => (km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`);
-const numeric = (v) => v != null && v !== '' && Number.isFinite(+v);
-// 狀態詞分開寫（UX-29）：已經騎到終點、只是沒按結束的人不要叫「訊號弱」；很久沒回報寫「停止回報（N 分前）」
-const seenAt = (s) => +s.seen || +s.ts || 0;
-function arrived(m) {
-  const p = S.prog[m.u.uid], total = S.route?.cum_km?.at(-1);
-  return numeric(p?.km) && numeric(total) && +p.km >= total - 0.3;
-}
-function status(m) {
-  const s = m.state;
-  if (s.status === 'done') return ['已結束', 'muted'];
-  if (!numeric(s.lat)) return [s.status === 'lost' ? '失聯' : '尚未回報', s.status === 'lost' ? 'crit' : 'muted'];
-  const quiet = Date.now() - seenAt(s) > 30000;
-  if (arrived(m) && (quiet || (+s.speed || 0) * 3.6 < 5)) return ['已抵達終點', 'ok'];
-  if (s.status === 'lost') return [seenAt(s) ? `失聯（${ago(seenAt(s))}）` : '失聯', 'crit'];
-  if (Date.now() - seenAt(s) > 10 * 60_000) return [`停止回報（${ago(seenAt(s))}）`, 'muted'];
-  if (isWeak(s)) return ['訊號弱', 'warn'];
-  return (+s.speed || 0) * 3.6 < 5 ? ['停車', 'info'] : ['騎乘中', 'ok'];
-}
-// 「不在線」：失聯、已結束、尚未回報、停止回報、已抵達（狀態詞後面可能帶時間，只比開頭）
-const OFF = ['已結束', '失聯', '尚未回報', '停止回報', '已抵達'];
-const isOff = (st) => OFF.some((w) => st.startsWith(w));
-function routeKmOf(lon, lat) {
-  if (!S.route?.coords?.length) return null;
-  const coords = S.route.coords, cum = S.route.cum_km, kx = Math.cos(lat * Math.PI / 180);
-  let best = Infinity, km = 0;
-  for (let i = 0; i < coords.length - 1; i++) {
-    const a = coords[i], b = coords[i + 1], dx = (b[0] - a[0]) * kx, dy = b[1] - a[1];
-    const t = clamp((((lon - a[0]) * kx * dx) + (lat - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
-    const dd = ((lon - a[0]) * kx - dx * t) ** 2 + (lat - a[1] - dy * t) ** 2;
-    if (dd < best) { best = dd; km = cum[i] + (cum[i + 1] - cum[i]) * t; }
-  }
-  return km;
-}
+const arrived = (m) => arrivedAt(S.route, S.prog[m.u.uid]);
+const status = (m) => riderStatus(m.state, arrived(m), 'info');
+const routeKmOf = (lon, lat) => routeKm(S.route, lon, lat);
 function nextStop(km) {
   if (!numeric(km) || !S.route) return null;
   const stops = S.waypoints.filter((w) => w.kind === 'meet' && numeric(w.lon) && numeric(w.lat)).map((w) => ({ name: w.name || '集合點', km: routeKmOf(+w.lon, +w.lat) })).filter((w) => numeric(w.km) && w.km > +km + 0.15).sort((a, b) => a.km - b.km);
   return stops[0] || { name: '終點', km: S.route.cum_km.at(-1) };
-}
-function recentSpeed(m) {
-  const fresh = m.recent.filter((x) => Date.now() - x.at < 10 * 60_000 && x.kmh >= 5);
-  if (fresh.length >= 3) return fresh.reduce((a, x) => a + x.kmh, 0) / fresh.length;
-  return +m.u.stats?.avg_kmh || null;
 }
 function renderCards() {
   const list = [...S.members.values()].sort((a, b) => (+S.prog[b.u.uid]?.km || 0) - (+S.prog[a.u.uid]?.km || 0));
@@ -469,17 +430,7 @@ function renderConditions() {
 }
 async function loadConditions() {
   if (!S.route?.coords?.length) { $('#conditions').innerHTML = '<p class="empty">這趟沒有預定路線，無法顯示沿途預報。</p>'; return; }
-  const samples = [], c = S.route.coords, cum = S.route.cum_km;
-  let next = 0;
-  c.forEach((point, i) => { if (cum[i] >= next) { samples.push([point[0], point[1], cum[i]]); next += 4; } });
-  const last = c.length - 1;
-  if (samples.at(-1)?.[2] !== cum[last]) samples.push([c[last][0], c[last][1], cum[last]]);
-  const kmh = Math.max(5, Math.min(150, +S.route.summary?.km / (+S.route.summary?.min / 60) || 40));
-  const results = await Promise.allSettled(['weather', 'roadevent'].map((kind) => api('/api/poi/along', { method: 'POST', body: { kind, samples, radius_m: kind === 'weather' ? 800 : 500, kmh } })));
-  S.weather = results[0].status === 'fulfilled' ? results[0].value : [];
-  S.traffic = results[1].status === 'fulfilled' ? results[1].value : [];
-  S.weatherError = results[0].status === 'rejected' ? results[0].reason.message : '';
-  S.trafficError = results[1].status === 'rejected' ? results[1].reason.message : '';
+  Object.assign(S, await fetchConditions(S.route));
   renderConditions();
 }
 async function loadWaypoints() {
