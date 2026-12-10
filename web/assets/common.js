@@ -43,7 +43,7 @@ export function armConfirm(btn, label, onConfirm, ms = 6000) {
   btn.classList.add('arming');
   btn.__armT = setTimeout(() => disarm(btn), ms);
 }
-export function disarm(btn) {
+function disarm(btn) {
   clearTimeout(btn.__armT);
   if (btn.dataset.armed !== '1') return;
   btn.dataset.armed = '';
@@ -51,7 +51,7 @@ export function disarm(btn) {
   if (btn.__orig) { btn.innerHTML = btn.__orig.html; if (btn.__orig.aria != null) btn.setAttribute('aria-label', btn.__orig.aria); }
 }
 
-export function toLogin() {
+function toLogin() {
   location.replace('/login?next=' + encodeURIComponent(location.pathname + location.search));
 }
 
@@ -82,7 +82,7 @@ async function checkTrip(tid) {
   return fatal(res.status, '暫時打不開這個行程', detail || '伺服器發生錯誤，請稍後再試一次。', true);
 }
 // 整頁錯誤畫面（樣式比照回放頁「你不是這個行程的成員」）：蓋住地圖與所有面板，只留回首頁／重新整理
-export function fatal(code, title, msg, retry = false) {
+function fatal(code, title, msg, retry = false) {
   document.querySelector('.qx-fatal')?.remove();
   document.querySelector('.qx-conn')?.setAttribute('hidden', '');
   const el = document.createElement('div');
@@ -198,6 +198,10 @@ export function toast(text, { icon = '騎', color = '#d9500f', sub = '', action 
 }
 
 // 訊號弱：移動中 30 秒沒新點；停著（< 5 km/h）3 分鐘（停著時手機本來就少送，甚至休眠不送；10 分鐘才算失聯）
+// 隊伍狀態的速度分級：1 km/h 以下才算停車；1～5 km/h 是牽車、塞車、慢慢找路（6748400：以前 4 km/h 也寫「停車中」）
+export const speedState = (kmh) => (kmh < 1 ? 'rest' : kmh < 5 ? 'slow' : 'ride');
+// 和隊友的路線距離（正＝在前面）：30 公尺內寫「就在你附近」（933c526），1 公里以上用公里
+export const fmtGap = (g) => { const a = Math.abs(g); const d = a >= 1000 ? `${(a / 1000).toFixed(1)} 公里` : `${Math.round(a / 10) * 10} 公尺`; return a < 30 ? '就在你附近' : `${g > 0 ? '前' : '後'} ${d}`; };
 export const isWeak = (s) => Date.now() - (+s.seen || +s.ts) > ((+s.speed || 0) * 3.6 < 5 ? 180000 : 30000);
 
 // 騎士標記的落隊光暈：flagged＝有落隊／超前旗標；超過門檻越多越紅（剛超過黃、超過兩倍門檻就是紅）
@@ -220,7 +224,7 @@ export function markFocus(markers, uid, away) {
 // 列只在人員或順序改變時重建，平常只更新文字：每秒重畫整個 innerHTML 的話，點下去的按鈕會被換掉而點不到。
 // rows：[{ uid, name, color, sub, subCls, cols: [[值, 單位] ×4], on, away }]
 // 事件篩選（騎乘頁事件分頁、戰情室事件流共用，UX-29）：全部／重要／路況／訊息，預設「全部」，選擇存在 localStorage
-export const EVENT_FILTERS = {
+const EVENT_FILTERS = {
   all: ['全部', null],
   important: ['重要', new Set(['sos', 'sos_off', 'lost', 'behind', 'ahead', 'offroute', 'stuck'])],
   road: ['路況', new Set(['roadevent', 'weather', 'rain', 'speedcam'])],
@@ -271,7 +275,7 @@ export function teamTable(el, rows, onPick) {
    統一外框：圖示、側欄收合、液態玻璃（各地圖頁共用）
    ========================================================================== */
 const SVG = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-export const ICONS = {
+const ICONS = {
   back: SVG('<path d="M15 5l-7 7 7 7"/>'),
   collapse: SVG('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/><path class="fill" d="M5.5 8h1.5M5.5 11h1.5M5.5 14h1.5"/>'),
   team: SVG('<circle cx="12" cy="8" r="3"/><circle cx="5" cy="10" r="2.2"/><circle cx="19" cy="10" r="2.2"/><path d="M6.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/><path d="M1.5 18c.3-2 1.6-3.3 3.5-3.6M22.5 18c-.3-2-1.6-3.3-3.5-3.6"/>'),
@@ -286,7 +290,7 @@ export const ICONS = {
   share: SVG('<path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>'),
 };
 // 有 data-icon 的元素自動補上圖示；工具列按鈕的文字包成 <span>，之後用 setLabel() 改字不會洗掉圖示
-export function decorate(root = document) {
+function decorate(root = document) {
   root.querySelectorAll('[data-icon]').forEach((el) => {
     if (el.dataset.decorated) return;
     el.dataset.decorated = '1';
@@ -619,10 +623,6 @@ export function sheetDrag(sheet, { isOpen, setOpen, scroll, peek = '.handle, .pa
   requestAnimationFrame(() => set(isOpen(), { animate: false }));
   return { toggle };
 }
-
-// 地圖留白用：手機抽屜「收合時」的高度。展開或拖曳中都回傳同一個值，
-// 地圖鏡頭不會因為抽屜拉上拉下而跟著跳；抽屜展開時本來就是在看面板。
-export const sheetRestH = (el, fallback = 120) => Number(el?.dataset.minH) || fallback;
 
 // 手機：不給頁面縮放（地圖自己的雙指縮放不受影響），從上一頁返回時也不要自動叫出鍵盤
 document.addEventListener('gesturestart', (e) => e.preventDefault());

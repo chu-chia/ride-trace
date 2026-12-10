@@ -13,11 +13,14 @@
 """
 import io
 import json
+import logging
+import math
 import re
 import zipfile
 from datetime import datetime, timedelta, timezone
 from xml.etree import ElementTree as ET
 
+log = logging.getLogger("qiji.import")
 MAX_ACCURACY_M = 200          # Google 紀錄裡精度差於 200 公尺的點（基地台定位）不要
 MAX_UNZIP_BYTES = 1024 ** 3   # ZIP 解開後最多 1 GB，防止壓縮炸彈
 FLOAT = re.compile(r"-?\d+(?:\.\d+)?")
@@ -41,6 +44,15 @@ def _ts(s) -> int | None:
     if d.tzinfo is None:
         d = d.replace(tzinfo=timezone.utc)
     return int(d.timestamp() * 1000)
+
+
+def _ele(v) -> float:
+    """海拔：沒有、看不懂、NaN／無限大都當 0（「nan」「inf」float() 都吃得下，寫進足跡後爬升、最高海拔會壞掉）。"""
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return 0.0
+    return x if math.isfinite(x) else 0.0
 
 
 def _ok(lat, lon) -> bool:
@@ -83,21 +95,18 @@ def parse_gpx(data: bytes) -> tuple[list, int]:
         except (TypeError, ValueError):
             el.clear()
             continue
-        ts = ele = None
+        ts, ele = None, 0.0
         for c in el:
             n = _local(c.tag)
             if n == "time":
                 ts = _ts(c.text)
             elif n == "ele":
-                try:
-                    ele = float(c.text)
-                except (TypeError, ValueError):
-                    pass
+                ele = _ele(c.text)
         el.clear()
         if ts is None:
             notime += 1
         elif _ok(lat, lon):
-            pts.append((ts, lat, lon, ele or 0.0))
+            pts.append((ts, lat, lon, ele))
     return pts, notime
 
 
@@ -109,7 +118,7 @@ def _coords(text: str) -> list[tuple[float, float, float]]:
         p = tok.split(",")
         if len(p) >= 2:
             try:
-                out.append((float(p[1]), float(p[0]), float(p[2]) if len(p) > 2 else 0.0))
+                out.append((float(p[1]), float(p[0]), _ele(p[2]) if len(p) > 2 else 0.0))
             except ValueError:
                 pass
     return out
@@ -133,7 +142,7 @@ def parse_kml(data: bytes) -> tuple[list, int]:
                         continue
                     lat, lon = float(v[1]), float(v[0])
                     if _ok(lat, lon):
-                        pts.append((t, lat, lon, float(v[2]) if len(v) > 2 else 0.0))
+                        pts.append((t, lat, lon, _ele(v[2]) if len(v) > 2 else 0.0))
             continue
         when = begin = end = None
         coords = []
@@ -179,7 +188,7 @@ def _records(obj: dict) -> list:
         ll = _latlng(loc)
         ts = _ts(loc.get("timestamp") or loc.get("timestampMs"))
         if ll and ts:
-            pts.append((ts, ll[0], ll[1], float(loc.get("altitude") or 0)))
+            pts.append((ts, ll[0], ll[1], _ele(loc.get("altitude"))))
     return pts
 
 
@@ -230,7 +239,7 @@ def _timeline_android(obj: dict) -> list:
             continue
         ll, ts = _latlng(pos.get("LatLng") or pos.get("latLng")), _ts(pos.get("timestamp"))
         if ll and ts:
-            pts.append((ts, ll[0], ll[1], float(pos.get("altitudeMeters") or 0)))
+            pts.append((ts, ll[0], ll[1], _ele(pos.get("altitudeMeters"))))
     return pts
 
 
@@ -340,6 +349,13 @@ def parse_any(name: str, data: bytes) -> dict:
                 pts, fmt = parse_json(data)
         except ET.ParseError as e:
             raise ImportError_(f"{kind.upper()} 格式錯誤，檔案可能不完整") from e
+        except ImportError_:
+            raise
+        except (TypeError, AttributeError, KeyError, IndexError, ValueError, OverflowError) as e:
+            # 欄位型別跟預期不同（例如 Takeout 裡別的產品也有 "locations" 但內容是字串）：當成看不懂，
+            # 不要讓例外往外丟，ZIP 裡才會只略過這個檔、其他照樣匯入
+            log.warning("看不懂的 %s：%s", kind, name, exc_info=e)
+            raise ImportError_(f"看不懂這個 {kind.upper()} 的內容格式") from e
         files = 1
     pts.sort()
     return {"points": pts, "format": fmt, "notime": notime, "files": files}

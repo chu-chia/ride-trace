@@ -493,6 +493,11 @@ async def kick(tid: str, body: KickIn, uid: str = Depends(current_uid)):
         await r.delete(K.active_trip(body.uid))
     await events.emit(tid, "kick", body.uid, "被建立者移出行程")
     await events.publish(tid, {"kind": "kicked", "uid": body.uid})
+    # 被移出的是最後一位在回報的人（建立者已經結束自己的紀錄）：END_RECORD_LUA 的「最後一人離開就結束」
+    # 不會經過這裡，要自己結束，不然行程永遠停在進行中
+    if t.get("status") == "live" and not await riders_of(tid, await r.smembers(K.active(tid))):
+        await end_whole_trip(tid, "最後一位騎士被移出，行程自動結束")
+        return {"ok": True, "ended": True}
     return {"ok": True}
 
 

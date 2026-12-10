@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse, Response
 
 from .auth import current_uid
 from .db import K, r
-from .geo import BUCKETS, CELL, TPE, haversine_m, local_dt
+from .geo import BUCKETS, CELL, TPE, approx_m, bucket_of, local_dt
 
 router = APIRouter(prefix="/api/footprint")
 MAX_LINE_POINTS = 40_000
@@ -105,13 +105,14 @@ async def cells(
         if keys[i:i + 500]:
             members |= await r.sunion(keys[i:i + 500])
     flat: list[int] = []
-    area = 0.0
+    rows: dict[int, int] = {}   # 緯度格 → 格子數：面積只跟緯度有關，同一列只算一次 cos
     for m in members:
         la, lo = m.split(":")
-        la, lo = int(la), int(lo)
-        flat += [la, lo]
-        lat = (la + 0.5) * CELL
-        area += (CELL * 111.32) * (CELL * 111.32 * math.cos(math.radians(lat)))
+        la = int(la)
+        flat += [la, int(lo)]
+        rows[la] = rows.get(la, 0) + 1
+    side = CELL * 111.32
+    area = sum(n * side * side * math.cos(math.radians((la + 0.5) * CELL)) for la, n in rows.items())
     daykm = await r.hmget(K.daykm(uid), days) if days else []
     km = sum(float(x or 0) for x in daykm)
     return {"cells": flat, "count": len(members), "area_km2": round(area, 1), "km": round(km, 1),
@@ -176,6 +177,7 @@ async def build_lines(uid: str, s: date, e: date, bs: list[str]) -> dict:
     t1 = int(datetime(e.year, e.month, e.day, tzinfo=TPE).timestamp() * 1000) + 86400_000 - 1
 
     want = set(bs)
+    all_b = want >= set(BUCKETS)
     segs: list[list[list[float]]] = []
     cur: list[list[float]] = []
     prev = None
@@ -186,16 +188,14 @@ async def build_lines(uid: str, s: date, e: date, bs: list[str]) -> dict:
         if not rows:
             break
         for rid, f in rows:
-            ts = int(rid.split("-")[0])
-            h = local_dt(ts).hour
-            b = "dawn" if 4 <= h < 8 else "day" if 8 <= h < 17 else "dusk" if 17 <= h < 20 else "night"
-            if b not in want:
+            ts = int(rid[:rid.index("-")])
+            if not all_b and bucket_of(ts) not in want:
                 prev = None
                 continue
             lat, lon = float(f["lat"]), float(f["lon"])
             if prev:
                 gap = (ts - prev[0]) / 1000
-                dist = haversine_m(prev[1], prev[2], lat, lon)
+                dist = approx_m(prev[1], prev[2], lat, lon)
                 if gap > 600 or dist > 3000 or (gap > 0 and dist / gap * 3.6 > 250):
                     if len(cur) > 1:
                         segs.append(cur)

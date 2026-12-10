@@ -18,7 +18,7 @@ async function currentSub() {
 // 訂閱有時會卡住（推播服務連不上、權限視窗被瀏覽器擋掉），15 秒還沒好就放棄，按鈕不會一直灰著（UX-50）
 const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
 
-export function enablePush(publicKey) {
+function enablePush(publicKey) {
   return withTimeout(doEnable(publicKey), 15000, '開啟通知逾時：推播服務沒有回應，請確認網路後再按一次');
 }
 
@@ -40,7 +40,7 @@ export async function dropLocalPush() {
   try { const sub = supported() ? await currentSub() : null; if (sub) await sub.unsubscribe(); } catch { /* 沒有訂閱 */ }
 }
 
-export async function disablePush() {
+async function disablePush() {
   const sub = await currentSub();
   if (!sub) return;
   await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {});
