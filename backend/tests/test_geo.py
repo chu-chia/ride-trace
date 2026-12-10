@@ -219,3 +219,34 @@ def test_站在路線頂點上_離路線趨近零(pts_m, data):
     lon, lat = coords[k]
     assert geo.project_on_route(coords, cum, lat, lon)[1] < 0.01
     assert geo.project_on_route(coords, cum, lat, lon, max(0, k - 1), cum[k])[1] < 0.01
+
+
+# ---- 效能改寫：結果要和原本的寫法一樣 ----
+
+@settings(max_examples=500, deadline=None)
+@given(st.integers(0, 4_102_444_800_000))   # 1970～2100 年
+def test_local_hour_等於datetime算的台北小時(ts):
+    from app.geo import local_dt, local_hour
+    assert local_hour(ts) == local_dt(ts).hour
+
+
+MIDNIGHT_TPE = 1_767_196_800_000   # 2026-01-01 00:00 台北
+
+
+@pytest.mark.parametrize("ms,want", [
+    (3 * 3600_000 + 3599_999, "night"), (4 * 3600_000, "dawn"), (8 * 3600_000 - 1, "dawn"), (8 * 3600_000, "day"),
+    (17 * 3600_000, "dusk"), (20 * 3600_000 - 1, "dusk"), (20 * 3600_000, "night"), (0, "night"),
+])
+def test_bucket_of_時段邊界(ms, want):
+    from app.geo import bucket_of, local_dt
+    assert local_dt(MIDNIGHT_TPE).hour == 0
+    assert bucket_of(MIDNIGHT_TPE + ms) == want
+
+
+@settings(max_examples=300, deadline=None)
+@given(st.floats(21.5, 26.5), st.floats(119.5, 122.5), st.floats(-0.03, 0.03), st.floats(-0.03, 0.03))
+def test_approx_m_台灣範圍3公里內和haversine差不到千分之一(lat, lon, dlat, dlon):
+    """畫線切段（3 km、250 km/h 門檻）用平面近似，誤差要小到不會改變切段結果。"""
+    from app.geo import approx_m, haversine_m
+    h = haversine_m(lat, lon, lat + dlat, lon + dlon)
+    assert abs(approx_m(lat, lon, lat + dlat, lon + dlon) - h) <= max(0.01, h * 0.001)
