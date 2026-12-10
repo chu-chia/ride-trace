@@ -2,7 +2,7 @@
 // 不另開一頁：GPS 回報、WebSocket、偏離重算、SOS 都沿用行程頁（trip.js／trip-extra.js）。
 // 資料：window.qijiState（成員、位置）、window.qijiExtra（全隊路線 route、個人路線 nav、進度 prog、SOS）。
 // /nav?id=… 或「開始導航」進來；?preview=1＝從規劃頁預覽，沿路線模擬騎一遍（不回報位置）。
-import { api, $, esc, initialOf, sheetDrag, clock, dur, swipeAway, goBackOr } from '/assets/common.js';
+import { api, $, esc, initialOf, sheetDrag, clock, dur, swipeAway, goBackOr, fmtGap } from '/assets/common.js';
 
 const Q = new URLSearchParams(location.search);
 const tid = Q.get('id');
@@ -66,7 +66,6 @@ function fmtDist(m) {
   if (m >= 100) return `${Math.round(m / 50) * 50} 公尺`;
   return `${Math.max(10, Math.round(m / 10) * 10)} 公尺`;
 }
-const fmtGap = (g) => { const a = Math.abs(g); const d = a >= 1000 ? `${(a / 1000).toFixed(1)} 公里` : `${Math.round(a / 10) * 10} 公尺`; return a < 30 ? '就在你附近' : `${g > 0 ? '前' : '後'} ${d}`; };
 
 /* ───── 畫面 ───── */
 const ICO = {

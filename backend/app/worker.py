@@ -344,7 +344,7 @@ async def check_weather(tid: str, uid: str, f: dict):
 
 # ---------- 沿路線進度 ----------
 ROUTES: dict[str, tuple] = {}     # tid → (rid, coords, cum_km, 載入時間)
-LAST_IDX: dict[tuple, int] = {}   # (tid, uid) → 上次投影到的線段（下次先在附近找）
+LAST_IDX: dict[tuple, tuple] = {}   # (tid, uid[, "nav"]) → (路線 id, 上次投影到的線段, 這條路線到過最遠的 km)：下次先在附近找、來回路線不跳段
 LAST_PUB: dict[tuple, float] = {}
 # 偏離判斷在 app/offroute.py（唯一判斷點）
 PROGRESS_PUB_S = 1.5
@@ -404,8 +404,10 @@ async def check_progress(tid: str, uid: str, f: dict):
     rid, coords, cum, _ = rt
     key = (tid, uid)
     lat, lon, ts = float(f["lat"]), float(f["lon"]), int(f["ts"])
-    km, off, i = project(coords, cum, lat, lon, LAST_IDX.get(key))
-    LAST_IDX[key] = i
+    last = LAST_IDX.get(key)
+    last_i, reached = last[1:] if last and last[0] == rid else (None, None)   # 換了路線就重新起算
+    km, off, i = project(coords, cum, lat, lon, last_i, reached)
+    LAST_IDX[key] = (rid, i, max(km, reached or 0.0))
     skey = K.state(tid, uid)
     raw = await r.hget(skey, "orst")
     prev = json.loads(raw) if raw else None
@@ -418,8 +420,10 @@ async def check_progress(tid: str, uid: str, f: dict):
         # 走個人路線：全隊里程用「個人路線走了幾成」換算到 team_from～team_to 之間，
         # 不直接投影（別條路投影到全隊路線上會跳來跳去，落隊／超前就會亂報）
         created, ncoords, ncum, t_from, t_to, target, _ = nav
-        nkm, noff, ni = project(ncoords, ncum, lat, lon, LAST_IDX.get((tid, uid, "nav")))
-        LAST_IDX[(tid, uid, "nav")] = ni
+        last = LAST_IDX.get((tid, uid, "nav"))
+        last_ni, nreached = last[1:] if last and last[0] == created else (None, None)
+        nkm, noff, ni = project(ncoords, ncum, lat, lon, last_ni, nreached)
+        LAST_IDX[(tid, uid, "nav")] = (created, ni, max(nkm, nreached or 0.0))
         total = ncum[-1] or 1
         if total - nkm <= NAV_ARRIVE_KM:
             await drop_navroute(tid, uid, f"到「{target}」，接回車隊路線", ts)

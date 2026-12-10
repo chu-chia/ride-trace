@@ -1,5 +1,6 @@
 """位置回報：網頁（/api/track）和 Traccar Client（/osmand）共用同一條寫入流程。"""
 import json
+import math
 import time
 from datetime import datetime
 from urllib.parse import parse_qsl
@@ -93,6 +94,11 @@ async def ingest(uid: str, fix: Fix) -> dict:
         fix.speed = None
     if fix.alt is not None and not (ALT_MIN_M <= fix.alt <= ALT_MAX_M):
         fix.alt = None
+    # 其他數值欄位：nan／inf（OsmAnd 協定 query string 的 "nan"、"inf" float() 都吃得下）當成沒回報
+    for name in ("heading", "acc", "batt"):
+        v = getattr(fix, name)
+        if v is not None and not math.isfinite(v):
+            setattr(fix, name, None)
 
     # 先讀：目前所在行程、上一個點、目前狀態（一次 round trip）
     async with r.pipeline(transaction=False) as p:

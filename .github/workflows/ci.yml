@@ -29,6 +29,15 @@ jobs:
           for f in /tmp/js/*.mjs; do node --check "$f" || fail=1; done
           exit $fail
 
+      - name: 前端邏輯測試（node --test）
+        run: node --test --import ./web/tests/setup.mjs 'web/tests/*.test.mjs'
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: 性質測試（pytest＋hypothesis，fakeredis）
+        working-directory: backend
+        run: uv run pytest -q -p no:warnings
+
       - name: 啟動 redis／api／worker（測試用密碼、假的外部 API）
         run: |
           printf 'REDIS_PASSWORD=ci-%s\nFAKE_EXTERNAL=1\n' "$(openssl rand -hex 12)" > .env
