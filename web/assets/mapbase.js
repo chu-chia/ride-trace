@@ -139,6 +139,18 @@ function inert() {
 if (!window.maplibregl) {
   window.maplibregl = inert();
   window.qijiMapDown = '地圖程式沒有載入';
+} else {
+  // 3D 地形時 MapLibre 每 100 ms 對每個標記做 1～2 次 readPixels（等 GPU 畫完才讀得到深度），判斷被山擋住要不要變淡。
+  // 隊友頭像、自己的箭頭都設了 opacityWhenCovered: '1'（擋住也不變淡），結果固定，這個判斷白做：
+  // 無頭 Chrome 量到行程頁 10 秒裡幾乎全被 readPixels 佔掉，手機上則是每幀的 GPU 同步等待。
+  // 兩個不透明度一樣就直接略過。用到 5.24 的內部欄位（_updateOpacity、_opacity、_opacityWhenCovered），升級 MapLibre 時要重新確認。
+  const MP = maplibregl.Marker?.prototype, orig = MP?._updateOpacity;
+  if (orig) {
+    MP._updateOpacity = function (force) {
+      if (this._opacityWhenCovered !== this._opacity) return orig.call(this, force);
+      if (this._element.style.opacity !== this._opacity) this._element.style.opacity = this._opacity;
+    };
+  }
 }
 
 function showMapError(container, msg) {
