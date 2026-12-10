@@ -8,7 +8,7 @@ import { createMap, addCompass, styleMenu } from '/assets/mapbase.js';
 import { cameraGestures, resumeMs } from '/assets/gestures.js';
 import { liveSocket } from '/assets/livesock.js';
 import { trailChangeDetector } from '/assets/trail-change.js';
-import { clamp, numeric, arrivedAt, riderStatus, isOff, routeKm, recentSpeed, routeGeo as routeGeoOf, trailsGeo as trailsGeoOf, addRouteLayers, fetchConditions } from '/assets/war-core.js';
+import { clamp, numeric, arrivedAt, riderStatus, isOff, routeKm, recentSpeed, routeGeo as routeGeoOf, trailsGeo as trailsGeoOf, addRouteLayers, fetchConditions, routeProfile } from '/assets/war-core.js';
 
 const tid = new URLSearchParams(location.search).get('id');
 await tripGate(tid);  // 錯誤 id／非成員／被移出／沒登入：錯誤畫面或登入頁（UX-02）
@@ -134,7 +134,6 @@ $('#gm').onclick = (e) => {
 };
 addEventListener('resize', () => { map.resize(); renderProgress(); });
 
-const EXAG = 1.4; // mapbase 的地形誇張倍率
 // 事件：顏色、類別名稱、圓圈裡的符號（照原型：彩色圓＋白色符號；符號和回放時間軸同一套）
 const EV = {
   lost: '#ff453a', back: '#30d158', start: '#30d158', end: '#8e8e93', stop: '#8e8e93', join: '#64d2ff', kick: '#ffd60a',
@@ -282,15 +281,15 @@ function frame(now) {
   if (!autoFollow && back > 0 && !M.busy && Date.now() - awayAt > back) resumeFollow();
   // 鏡頭目標的種類：跟某人／只有一人在線／全隊／沒人在線。種類一換就讓鏡頭從目前畫面滑過去（不跳）
   const fm = S.focus && S.members.get(S.focus);
-  const target = !autoFollow || S.profiling ? '' : fm?.pos ? `f${S.focus}` : pts.length === 1 ? `o${live[0].u.uid}` : pts.length ? 'g' : 'last';
+  const target = !autoFollow ? '' : fm?.pos ? `f${S.focus}` : pts.length === 1 ? `o${live[0].u.uid}` : pts.length ? 'g' : 'last';
   if (target !== lastTarget) { if (target && lastTarget) M.retarget(); lastTarget = target; }
-  if (S.styleReady && pts.length && !S.profiling && autoFollow) {
+  if (S.styleReady && pts.length && autoFollow) {
     // 慢慢旋轉（省電、減少動態效果或 2D 時不轉）。角度跟中心、高度在 follow 裡同一次設定：另外 setBearing 會把高度改回舊值，跟著停住的人時畫面上下跳
     const spin = !LOW_POWER && !reduceMotion() && !M.busy && M.is3d ? { bearing: (map.getBearing() + dt * 2) % 360 } : {};
     if (fm?.pos) M.follow(fm.pos, { padding: pad(), ...spin });
     else if (pts.length === 1) M.follow(pts[0], { padding: pad(), ...spin });
     else M.followGroup(pts, { padding: pad(), maxZoom: 14, ...spin });
-  } else if (S.styleReady && !pts.length && !S.profiling && autoFollow && !M.busy) fitLast();
+  } else if (S.styleReady && !pts.length && autoFollow && !M.busy) fitLast();
   if (now - lastTrail > 500 && !window.__qijiPerfFlags?.has('notrail')) {
     lastTrail = now;
     if (trailChanged(S.members)) map.getSource('trails')?.setData(trailsGeo());
@@ -583,46 +582,23 @@ const refreshSos = () => api(`/api/trips/${tid}/sos`).then((list) => { S.sos = n
 async function loadRoute() {
   let r = null;
   try { r = await api(`/api/trips/${tid}/route`); } catch { /* 沒路線或暫時讀不到 */ }
-  // 同一條路線（WebSocket 重連時 snapshot 會再叫一次）不要重算海拔：重算要把鏡頭拉到整條路線再拉回來
+  // 同一條路線（WebSocket 重連時 snapshot 會再叫一次）不要重算海拔：用簽章判斷，S.route 物件每次都會換
   const sig = (x) => (x?.coords?.length ? `${x.id ?? ''}:${x.coords.length}:${x.coords[0]}:${x.coords.at(-1)}` : '');
   const same = sig(r) && sig(r) === sig(S.route);
   S.route = r?.coords ? r : null;
   if (!same) S.profile = null;
   map.getSource('route')?.setData(routeGeo());
-  if (S.route && !S.profiling && S.profileSig !== sig(S.route)) { S.profileSig = sig(S.route); buildProfile(); }
+  if (S.route && S.profileSig !== sig(S.route)) { S.profileSig = sig(S.route); buildProfile(); }
   renderProgress(); renderCards(); loadConditions();
 }
 // 海拔：路線整條框進畫面、地形圖磚載入完後，沿路線取 160 個點查地形高度（除掉誇張倍率）
 function buildProfile() {
-  if (!autoFollow || !M.is3d) { renderProgress(); return; }
-  const c = S.route.coords;
-  if (!c.length) return;
-  const b = c.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(c[0], c[0]));
-  S.profiling = true;
-  M.unfollow();
-  const cam = map.cameraForBounds(b, { padding: pad(), bearing: 0, pitch: 0 });
-  M.ease({ ...(cam || {}), bearing: 0, pitch: 0, duration: 700 });
-  // 等地圖 idle（地形圖磚到齊）再取高度；地圖可能一直不 idle，最多等 4 秒，不然鏡頭永遠停在整條路線
-  let done = false;
-  const finish = () => {
-    if (done) return;
-    done = true;
-    const total = S.route.cum_km.at(-1), out = [];
-    let j = 0;
-    for (let k = 0; k <= 160; k++) {
-      const km = (total * k) / 160;
-      while (j < S.route.cum_km.length - 1 && S.route.cum_km[j + 1] < km) j++;
-      const e = map.queryTerrainElevation(c[j]);
-      out.push([km, e == null ? null : e / EXAG]);
-    }
-    S.profile = out.filter((x) => x[1] != null).length > 20 ? out.filter((x) => x[1] != null) : null;
-    if (autoFollow) M.ease({ pitch: 60, duration: 900 });
-    S.profiling = false;
-    renderProgress();
-  };
-  const settle = () => (map.isMoving() ? map.once('moveend', settle) : map.once('idle', finish));
-  requestAnimationFrame(settle);
-  setTimeout(finish, 4700);
+  if (!S.route?.coords?.length) return;
+  const sig = S.profileSig;
+  routeProfile(S.route).then((out) => {
+    if (S.profileSig !== sig) return;   // 等圖磚時換了另一條路線（同一條重新載入 S.route 物件會換，但簽章不變）
+    S.profile = out && out.filter((x) => x[1] != null);
+  }).finally(renderProgress);
 }
 // 某公里數的海拔（剖面上線性內插）
 function elevAt(km) {

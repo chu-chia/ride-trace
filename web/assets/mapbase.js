@@ -111,7 +111,7 @@ function zhLabels(map) {
     if (tf && /name/.test(JSON.stringify(tf))) map.setLayoutProperty(l.id, 'text-field', zh);
   }
 }
-const DEM = {
+export const DEM = {
   // maxzoom 12：更細的地形放大用就好，圖磚請求少很多（手機流量、電力，也是「地圖載入中」拖很久的主因，UX-12）
   type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 12,
   tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],

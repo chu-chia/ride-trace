@@ -1,6 +1,7 @@
 // 戰情室共用邏輯：war.js（電腦、手機橫向）和 war-m.js（手機直拿）原本各寫一份、逐字相同的部分。
 // 這裡只放「資料進、結果出」的函式（行程狀態 S、地圖由呼叫端傳進來），版面與鏡頭各自留在原檔。
 import { ago, isWeak, api } from '/assets/common.js';
+import { DEM } from '/assets/mapbase.js';
 
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 export const numeric = (v) => v != null && v !== '' && Number.isFinite(+v);
@@ -78,4 +79,42 @@ export async function fetchConditions(route) {
     weatherError: results[0].status === 'rejected' ? results[0].reason.message : '',
     trafficError: results[1].status === 'rejected' ? results[1].reason.message : '',
   };
+}
+
+// 海拔剖面：沿路線取 n+1 點，直接解碼地形圖磚（terrarium：R×256＋G＋B/256−32768 公尺）。
+// 以前用 map.queryTerrainElevation，要 3D 地形開著、鏡頭拉到整條路線等圖磚載完才有值；
+// 手機省電模式或「改用傾斜」關掉地形時剖面就變一條平線。z11 一格約 70 公尺，畫剖面夠用，中橫 139 km 約十幾張圖磚。
+export async function routeProfile(route, n = 160, z = 11) {
+  const c = route.coords, cum = route.cum_km, total = cum.at(-1), size = 2 ** z;
+  const tiles = new Map(), at = [];
+  let j = 0;
+  for (let k = 0; k <= n; k++) {
+    const km = (total * k) / n;
+    while (j < cum.length - 1 && cum[j + 1] < km) j++;
+    const [lon, lat] = c[j], r = (lat * Math.PI) / 180;
+    const x = ((lon + 180) / 360) * size, y = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * size;
+    const key = `${Math.floor(x)}/${Math.floor(y)}`;
+    tiles.set(key, null);
+    at.push([km, key, Math.min(255, Math.floor((x % 1) * 256)), Math.min(255, Math.floor((y % 1) * 256))]);
+  }
+  await Promise.all([...tiles.keys()].map(async (key) => {
+    try {
+      const [x, y] = key.split('/');
+      const res = await fetch(DEM.tiles[0].replace('{z}', z).replace('{x}', x).replace('{y}', y));
+      if (!res.ok) return;
+      const img = await createImageBitmap(await res.blob());
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 256;
+      const ctx = cv.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
+      tiles.set(key, ctx.getImageData(0, 0, 256, 256).data);
+    } catch { /* 這張圖磚讀不到：那幾點留空 */ }
+  }));
+  const out = at.map(([km, key, px, py]) => {
+    const d = tiles.get(key);
+    if (!d) return [km, null];
+    const i = (py * 256 + px) * 4;
+    return [km, Math.round(d[i] * 256 + d[i + 1] + d[i + 2] / 256 - 32768)];
+  });
+  return out.filter((p) => p[1] != null).length > 20 ? out : null;
 }
