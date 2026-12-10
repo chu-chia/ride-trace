@@ -135,16 +135,21 @@ async def my_stats(uid: str = Depends(current_uid)):
         months[d[:6]] = months.get(d[:6], 0) + float(km)
     total_km = sum(float(v) for v in days.values())
     # 最常去的地方：前 400 個熱門格子，依所在鄉鎮加總
+    # 格子 → 鄉鎮一次 HMGET 查快取（以前逐格 HGET，400 次來回）；快取沒有的才逐格用空間索引查
     top = await r.zrevrange(f"heat:{uid}", 0, 399, withscores=True)
+    codes = await r.hmget("celltown", [c for c, _ in top]) if top else []
     per_town: dict[str, float] = {}
-    for cell, n in top:
-        code = await town_of_cell(cell)
+    for (cell, n), code in zip(top, codes):
+        code = (code if code != "-" else None) if code is not None else await town_of_cell(cell)
         if code:
             per_town[code] = per_town.get(code, 0) + n
-    places = []
-    for code, n in sorted(per_town.items(), key=lambda x: -x[1])[:8]:
-        name, county = await r.hmget(f"town:{code}", "name", "county")
-        places.append({"id": code, "name": name, "county": county, "points": int(n)})
+    best = sorted(per_town.items(), key=lambda x: -x[1])[:8]
+    async with r.pipeline(transaction=False) as p:
+        for code, _ in best:
+            p.hmget(f"town:{code}", "name", "county")
+        names = await p.execute()
+    places = [{"id": code, "name": name, "county": county, "points": int(n)}
+              for (code, n), (name, county) in zip(best, names)]
     trips = await r.zcard(K.user_trips(uid))
     return {
         "total_km": round(total_km, 1), "days": len(days), "trips": trips,

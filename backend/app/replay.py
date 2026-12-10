@@ -29,7 +29,9 @@ def summarize(pts: list[list]) -> dict:
         return {"km": 0, "duration_ms": 0, "moving_ms": 0, "avg_kmh": 0, "max_kmh": 0, "climb_m": 0, "max_alt": None, "stops": 0}
     dist = moving = climb = 0.0
     speeds = []
-    reported = []   # 手機回報的速度（GPS 都卜勒測速，比用位置換算的穩）
+    # 手機回報的速度（GPS 都卜勒測速，比用位置換算的穩，跟位置有沒有瞬移無關）：所有精度可用的點都算，
+    # 規則和即時統計的 Lua 一樣（0 ≤ v < MAX_SPEED_KMH），兩邊的極速才會一致
+    reported = [p[4] for p in pts if p[4] is not None and 0 <= p[4] < MAX_SPEED_KMH and not (len(p) > 6 and is_rough(p[6]))]
     stops = 0
     still_since = None
     last_alt = None
@@ -58,8 +60,6 @@ def summarize(pts: list[list]) -> dict:
             speeds.append(v)
         if b[4] is not None and b[4] < MAX_SPEED_KMH:
             speeds.append(b[4])
-            if not (len(b) > 6 and is_rough(b[6])):
-                reported.append(b[4])
         if b[3] is not None and ALT_MIN_M <= b[3] <= ALT_MAX_M:  # 海拔明顯不合理（GPS 亂跳）的點不算爬升
             if last_alt is None:
                 last_alt = b[3]

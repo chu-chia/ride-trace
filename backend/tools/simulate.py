@@ -15,7 +15,7 @@
     # Demo 模式：同一個行程（用編號指定，已結束也可以）無限重播；每一圈開始前把這趟的即時資料清掉、重新開始
     uv run python -m tools.simulate --group zhongheng --trip 57 --speed 1 --interval 2 --loop
 
-    # 中橫真實版（tools.make_real_demo 產生）：真人帳號重播自己 3/14 的紀錄＋3 個機器人
+    # 中橫真實版（data/tracks/zh314-*.json，已產生好）：真人帳號重播自己 3/14 的紀錄＋3 個機器人
     uv run python -m tools.simulate --group zh314 --trip 57 --speed 1 --interval 2 --loop
 
 軌跡檔有 "self": "帳號" 的是「真人重播自己」：不用密碼登入（直接在 Redis 開一個臨時 session），

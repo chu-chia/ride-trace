@@ -29,6 +29,13 @@ def haversine_m(lat1, lon1, lat2, lon2):
     return 2 * r * math.asin(math.sqrt(min(1.0, a)))
 
 
+def approx_m(lat1, lon1, lat2, lon2):
+    """短距離（幾公里內）用平面近似：誤差遠小於 GPS 精度，比 haversine 快幾倍。只給畫線切段這類門檻判斷用；
+    里程、統計一律用 haversine_m。"""
+    k = 6371000.0 * math.pi / 180          # 和 haversine_m 同一個地球半徑，兩者才對得上
+    return k * math.hypot((lon2 - lon1) * math.cos(math.radians((lat1 + lat2) / 2)), lat2 - lat1)
+
+
 def bearing_deg(lat1, lon1, lat2, lon2):
     p1, p2 = math.radians(lat1), math.radians(lat2)
     dl = math.radians(lon2 - lon1)
@@ -85,15 +92,17 @@ def day_key(ts_ms):
     return local_dt(ts_ms).strftime("%Y%m%d")
 
 
+# 台北時間的小時 → 時段（4–8 清晨、8–17 白天、17–20 傍晚、其餘夜間）
+_BUCKET_OF_HOUR = tuple("dawn" if 4 <= h < 8 else "day" if 8 <= h < 17 else "dusk" if 17 <= h < 20 else "night" for h in range(24))
+
+
+def local_hour(ts_ms):
+    """台北時間的小時。台灣固定 +8、沒有日光節約，直接用整數算（足跡線一次要算十幾萬點，datetime 太慢）。"""
+    return (int(ts_ms) // 3_600_000 + 8) % 24
+
+
 def bucket_of(ts_ms):
-    h = local_dt(ts_ms).hour
-    if 4 <= h < 8:
-        return "dawn"
-    if 8 <= h < 17:
-        return "day"
-    if 17 <= h < 20:
-        return "dusk"
-    return "night"
+    return _BUCKET_OF_HOUR[local_hour(ts_ms)]
 
 
 def segment_cells(prev, cur):
@@ -116,13 +125,26 @@ def segment_cells(prev, cur):
     return cells
 
 
-def project_on_route(coords, cum, lat, lon, hint=None):
-    """把點投影到路線（折線）上，回傳 (沿路線 km, 離路線 m, 線段 index)。先在上次位置附近找，找不到才全段掃。"""
+NEAR_TIE_M = 30   # 離路線距離差在 30 m 內的線段當成「一樣近」（同一條路來回、平行的彎道），再用其他規則挑
+BACK_KM = 0.03    # 比到過最遠的里程退後 30 m 以內都還算「沒有往回騎」（停車時 GPS 前後飄、折返點剛掉頭）
+
+
+def project_on_route(coords, cum, lat, lon, hint=None, reached_km=None):
+    """把點投影到路線（折線）上，回傳 (沿路線 km, 離路線 m, 線段 index)。先在上次位置附近找，找不到才全段掃。
+    hint：上一點投影到的線段 index；reached_km：這條路線到目前為止到過的最遠里程（呼叫端自己記）。
+    路線在同一處來回時，一樣近的線段裡取「不比 reached_km 退後 BACK_KM 以上」的最前面一段（都退後了就取最前面的），
+    進度才不會被 GPS 飄移帶到去程／回程另一邊、差好幾公里。折返點剛掉頭時還貼著去程，進度會先退最多 BACK_KM 才接上回程。
+    （用「上一點」當基準不行：每步只退幾公尺，會一路沿著去程往回爬。）
+    離路線的距離一律是到整條路線（掃描範圍內）最近的距離，不受挑哪一段影響。"""
     kx, ky = 111320 * math.cos(math.radians(lat)), 110540
+
+    def km_of(c):
+        return cum[c[1]] + (cum[c[1] + 1] - cum[c[1]]) * c[2]
 
     def scan(lo, hi, earliest=False):
         best = (float("inf"), 0, 0.0)
         cands = []
+        follow = reached_km is not None and not earliest
         for i in range(max(0, lo), min(len(coords) - 1, hi)):
             ax, ay = (coords[i][0] - lon) * kx, (coords[i][1] - lat) * ky
             bx, by = (coords[i + 1][0] - lon) * kx, (coords[i + 1][1] - lat) * ky
@@ -131,20 +153,24 @@ def project_on_route(coords, cum, lat, lon, hint=None):
             t = 0.0 if L2 == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / L2))
             px, py = ax + t * dx, ay + t * dy
             d = px * px + py * py
-            if earliest:
+            if earliest or follow:
                 cands.append((d, i, t))
             if d < best[0]:
                 best = (d, i, t)
         if earliest and cands:
             # 路線在同一處來回（先到關渡宮再折回北投）時，全域最近點會落在不同段，同一點的人進度差好幾公里：
             # 沒有上一次位置可參考時，在「最近距離 +30 m」以內的線段裡取路線上最前面的一段
-            lim = (math.sqrt(best[0]) + 30) ** 2
-            best = min((c for c in cands if c[0] <= lim), key=lambda c: c[1])
-        return best
+            lim = (math.sqrt(best[0]) + NEAR_TIE_M) ** 2
+            return min((c for c in cands if c[0] <= lim), key=lambda c: c[1]), best[0]
+        if follow and cands:
+            lim = (math.sqrt(best[0]) + NEAR_TIE_M) ** 2
+            near = [c for c in cands if c[0] <= lim]
+            ahead = [c for c in near if km_of(c) >= reached_km - BACK_KM]
+            return (min(ahead, key=km_of) if ahead else max(near, key=km_of)), best[0]
+        return best, best[0]
 
-    best = scan(hint - 150, hint + 400) if hint is not None else (float("inf"), 0, 0.0)
-    if best[0] > 300 ** 2:
-        best = scan(0, len(coords), earliest=True)
-    d2, i, t = best
-    km = cum[i] + (cum[i + 1] - cum[i]) * t
-    return km, math.sqrt(d2), i
+    best, d2 = scan(hint - 150, hint + 400) if hint is not None else ((float("inf"), 0, 0.0), float("inf"))
+    if d2 > 300 ** 2:
+        best, d2 = scan(0, len(coords), earliest=True)
+    i = best[1]
+    return km_of(best), math.sqrt(d2), i
