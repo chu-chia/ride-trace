@@ -1,8 +1,17 @@
 # 固定 compose 專案名稱：資料夾改名 ride-trace 後仍沿用原本的 qiji_redis-data volume
 name: qiji
 
+# 容器 log 上限：每個服務最多 3 個 10 MB 檔。沒設的話 json-file 會無限長大
+# （api 每 2.5 秒收一個 GPS 點就一行 access log），曾經把 Windows 正式機的硬碟塞爆
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   redis:
+    logging: *logging
     image: redis:8.2
     command:
       - redis-server
@@ -35,6 +44,7 @@ services:
     restart: unless-stopped
 
   api:
+    logging: *logging
     build: ./backend
     environment:
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -67,6 +77,7 @@ services:
   # 背景 Worker：Streams consumer group 消費 stream:ingest（統計、之後的落隊／抵達／測速警示）。
   # 多開幾個會自動分攤：docker compose up -d --scale worker=2
   worker:
+    logging: *logging
     build: ./backend
     command: ["python", "-m", "app.worker"]
     environment:
@@ -88,6 +99,7 @@ services:
   # 以前在 Mac 用 nohup 跑，筆電一闔就斷；放進 compose 後開機自動跑、當掉自動重啟。
   # Demo 行程（trip hash demo=1）不推播。不要的話：docker compose stop demo
   demo:
+    logging: *logging
     build: ./backend
     command: ["python", "-u", "-m", "tools.simulate", "--group", "zh314", "--trip", "57", "--speed", "1",
               "--interval", "2", "--loop", "--base", "http://api:8750", "--tracks", "/data/tracks"]
@@ -104,6 +116,7 @@ services:
   # 路線引擎：地圖比對（把 GPS 點對到道路上）、之後的機車導航。
   # 第一次啟動會下載台灣 OSM（約 330 MB）並建立路網，約 10～30 分鐘。
   valhalla:
+    logging: *logging
     image: ghcr.io/valhalla/valhalla-scripted:3.9.2
     environment:
       tile_urls: https://download.geofabrik.de/asia/taiwan-latest.osm.pbf

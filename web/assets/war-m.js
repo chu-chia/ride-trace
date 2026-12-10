@@ -3,11 +3,12 @@
 // 這個檔只給手機直拿（war.html 依螢幕選版面；電腦與手機橫向用 war.js）。版面照改版原型 B（ride-trace-redesign/war-phone.html?v=b）：
 // 全螢幕地圖＋底部抽屜（收起：全程進度條＋三個數字＋分頁鈕；拉開：騎士／路線／事件／剖面），重要事件跳通知橫幅（往上滑掉）。
 // 身分：role＝viewer（只看）的人不出現在畫面上，只算「N 人觀看」；car（後援車）用方塊圖示、不算名次和帶頭距離。
-import { api, tripGate, $, esc, avatar, initialOf, inkOn, clock, ago, press, setLabel, frameGate, LOW_POWER, gapGlow, parkedJitter, reduceMotion, markFocus, isWeak, eventFilter, WATCH } from '/assets/common.js';
+import { api, tripGate, $, esc, avatar, initialOf, inkOn, clock, ago, press, setLabel, frameGate, LOW_POWER, gapGlow, parkedJitter, reduceMotion, markFocus, eventFilter, WATCH } from '/assets/common.js';
 import { createMap, addCompass, styleMenu } from '/assets/mapbase.js';
 import { cameraGestures, resumeMs } from '/assets/gestures.js';
 import { liveSocket } from '/assets/livesock.js';
 import { trailChangeDetector } from '/assets/trail-change.js';
+import { clamp, numeric, arrivedAt, riderStatus, isOff, routeKm, recentSpeed, routeGeo as routeGeoOf, trailsGeo as trailsGeoOf, addRouteLayers, fetchConditions, routeProfile } from '/assets/war-core.js';
 
 const tid = new URLSearchParams(location.search).get('id');
 await tripGate(tid);  // 錯誤 id／非成員／被移出／沒登入：錯誤畫面或登入頁（UX-02）
@@ -19,7 +20,6 @@ const S = { trip: null, members: new Map(), events: [], route: null, prog: {}, g
 window.qijiWar = S;
 const FEED_FILTER_KEY = 'qiji:war:feed-filter:v2';
 const GAP_KEY = 'qiji:war:gap-mode';
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 $('#back').href = `/trip?id=${encodeURIComponent(tid)}`;
 if (WATCH) $('#back').hidden = true;  // 觀看連結：沒有行程頁可以回
@@ -134,7 +134,6 @@ $('#gm').onclick = (e) => {
 };
 addEventListener('resize', () => { map.resize(); renderProgress(); });
 
-const EXAG = 1.4; // mapbase 的地形誇張倍率
 // 事件：顏色、類別名稱、圓圈裡的符號（照原型：彩色圓＋白色符號；符號和回放時間軸同一套）
 const EV = {
   lost: '#ff453a', back: '#30d158', start: '#30d158', end: '#8e8e93', stop: '#8e8e93', join: '#64d2ff', kick: '#ffd60a',
@@ -181,15 +180,11 @@ function dropMember(uid) {
   S.members.delete(uid);
 }
 const trailChanged = trailChangeDetector();
-const trailsGeo = () => ({ type: 'FeatureCollection', features: [...S.members.values()].filter((m) => m.trail.length > 1).map((m) => ({
-  type: 'Feature', properties: { color: m.u.color }, geometry: { type: 'LineString', coordinates: m.pos ? [...m.trail, m.pos] : m.trail } })) });
-const routeGeo = () => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: S.route?.coords || [] } });
+const trailsGeo = () => trailsGeoOf(S.members);
+const routeGeo = () => routeGeoOf(S.route);
 M.onStyle(() => {
   trailChanged.reset();
-  if (!map.getSource('route')) map.addSource('route', { type: 'geojson', data: routeGeo() });
-  if (!map.getLayer('route')) map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#3d9bff', 'line-width': 6, 'line-opacity': 0.85 } });
-  if (!map.getSource('trails')) map.addSource('trails', { type: 'geojson', data: trailsGeo() });
-  if (!map.getLayer('trails')) map.addLayer({ id: 'trails', type: 'line', source: 'trails', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 4 } });
+  addRouteLayers(map, S.route, S.members);
   bigLabels();
   S.styleReady = true;
 });
@@ -286,15 +281,15 @@ function frame(now) {
   if (!autoFollow && back > 0 && !M.busy && Date.now() - awayAt > back) resumeFollow();
   // 鏡頭目標的種類：跟某人／只有一人在線／全隊／沒人在線。種類一換就讓鏡頭從目前畫面滑過去（不跳）
   const fm = S.focus && S.members.get(S.focus);
-  const target = !autoFollow || S.profiling ? '' : fm?.pos ? `f${S.focus}` : pts.length === 1 ? `o${live[0].u.uid}` : pts.length ? 'g' : 'last';
+  const target = !autoFollow ? '' : fm?.pos ? `f${S.focus}` : pts.length === 1 ? `o${live[0].u.uid}` : pts.length ? 'g' : 'last';
   if (target !== lastTarget) { if (target && lastTarget) M.retarget(); lastTarget = target; }
-  if (S.styleReady && pts.length && !S.profiling && autoFollow) {
+  if (S.styleReady && pts.length && autoFollow) {
     // 慢慢旋轉（省電、減少動態效果或 2D 時不轉）。角度跟中心、高度在 follow 裡同一次設定：另外 setBearing 會把高度改回舊值，跟著停住的人時畫面上下跳
     const spin = !LOW_POWER && !reduceMotion() && !M.busy && M.is3d ? { bearing: (map.getBearing() + dt * 2) % 360 } : {};
     if (fm?.pos) M.follow(fm.pos, { padding: pad(), ...spin });
     else if (pts.length === 1) M.follow(pts[0], { padding: pad(), ...spin });
     else M.followGroup(pts, { padding: pad(), maxZoom: 14, ...spin });
-  } else if (S.styleReady && !pts.length && !S.profiling && autoFollow && !M.busy) fitLast();
+  } else if (S.styleReady && !pts.length && autoFollow && !M.busy) fitLast();
   if (now - lastTrail > 500 && !window.__qijiPerfFlags?.has('notrail')) {
     lastTrail = now;
     if (trailChanged(S.members)) map.getSource('trails')?.setData(trailsGeo());
@@ -322,39 +317,9 @@ function fitLast() {
 // 距離寫法照原型：10 公里以上取整數、1 公里以上一位小數、不到 1 公里以 10 公尺為單位
 const fmtKm = (km) => (km >= 10 ? `${Math.round(km)} 公里` : km >= 1 ? `${km.toFixed(1)} 公里` : `${Math.round(km * 100) * 10} 公尺`);
 const hms = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
-const numeric = (v) => v != null && v !== '' && Number.isFinite(+v);
-// 狀態詞分開寫（UX-29）：已經騎到終點、只是沒按結束的人不要叫「訊號弱」；很久沒回報寫「停止回報（N 分前）」
-const seenAt = (s) => +s.seen || +s.ts || 0;
-function arrived(m) {
-  const p = S.prog[m.u.uid], total = S.route?.cum_km?.at(-1);
-  return numeric(p?.km) && numeric(total) && +p.km >= total - 0.3;
-}
-function status(m) {
-  const s = m.state;
-  if (s.status === 'done') return ['已結束', 'muted'];
-  if (!numeric(s.lat)) return [s.status === 'lost' ? '失聯' : '尚未回報', s.status === 'lost' ? 'crit' : 'muted'];
-  const quiet = Date.now() - seenAt(s) > 30000;
-  if (arrived(m) && (quiet || (+s.speed || 0) * 3.6 < 5)) return ['已抵達終點', 'ok'];
-  if (s.status === 'lost') return [seenAt(s) ? `失聯（${ago(seenAt(s))}）` : '失聯', 'crit'];
-  if (Date.now() - seenAt(s) > 10 * 60_000) return [`停止回報（${ago(seenAt(s))}）`, 'muted'];
-  if (isWeak(s)) return ['訊號弱', 'warn'];
-  return (+s.speed || 0) * 3.6 < 5 ? ['停車', ''] : ['騎乘中', 'ok'];
-}
-// 「不在線」：失聯、已結束、尚未回報、停止回報、已抵達（狀態詞後面可能帶時間，只比開頭）
-const OFF = ['已結束', '失聯', '尚未回報', '停止回報', '已抵達'];
-const isOff = (st) => OFF.some((w) => st.startsWith(w));
-function routeKmOf(lon, lat) {
-  if (!S.route?.coords?.length) return null;
-  const coords = S.route.coords, cum = S.route.cum_km, kx = Math.cos(lat * Math.PI / 180);
-  let best = Infinity, km = 0;
-  for (let i = 0; i < coords.length - 1; i++) {
-    const a = coords[i], b = coords[i + 1], dx = (b[0] - a[0]) * kx, dy = b[1] - a[1];
-    const t = clamp((((lon - a[0]) * kx * dx) + (lat - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
-    const dd = ((lon - a[0]) * kx - dx * t) ** 2 + (lat - a[1] - dy * t) ** 2;
-    if (dd < best) { best = dd; km = cum[i] + (cum[i + 1] - cum[i]) * t; }
-  }
-  return km;
-}
+const arrived = (m) => arrivedAt(S.route, S.prog[m.u.uid]);
+const status = (m) => riderStatus(m.state, arrived(m), '');
+const routeKmOf = (lon, lat) => routeKm(S.route, lon, lat);
 // 休息點、集合點換算成路線上的公里數（路線或停靠點變了才重算）
 let stopsKey = '', stopsCache = [];
 function stops() {
@@ -371,11 +336,6 @@ function stops() {
 function nextStop(km) {
   if (!numeric(km) || !S.route) return null;
   return stops().find((w) => w.km > +km + 0.15) || { name: '終點', km: S.route.cum_km.at(-1) };
-}
-function recentSpeed(m) {
-  const fresh = m.recent.filter((x) => Date.now() - x.at < 10 * 60_000 && x.kmh >= 5);
-  if (fresh.length >= 3) return fresh.reduce((a, x) => a + x.kmh, 0) / fresh.length;
-  return +m.u.stats?.avg_kmh || null;
 }
 const kmOf = (m) => (numeric(S.prog[m.u.uid]?.km) ? +S.prog[m.u.uid].km : null);
 // 在線、還在路上的人（KPI、帶頭距離用）
@@ -571,17 +531,7 @@ function renderConditions() {
 }
 async function loadConditions() {
   if (!S.route?.coords?.length) { $('#wx').innerHTML = '<p class="empty">這趟沒有預定路線，無法顯示沿途預報。</p>'; return; }
-  const samples = [], c = S.route.coords, cum = S.route.cum_km;
-  let next = 0;
-  c.forEach((point, i) => { if (cum[i] >= next) { samples.push([point[0], point[1], cum[i]]); next += 4; } });
-  const last = c.length - 1;
-  if (samples.at(-1)?.[2] !== cum[last]) samples.push([c[last][0], c[last][1], cum[last]]);
-  const kmh = Math.max(5, Math.min(150, +S.route.summary?.km / (+S.route.summary?.min / 60) || 40));
-  const results = await Promise.allSettled(['weather', 'roadevent'].map((kind) => api('/api/poi/along', { method: 'POST', body: { kind, samples, radius_m: kind === 'weather' ? 800 : 500, kmh } })));
-  S.weather = results[0].status === 'fulfilled' ? results[0].value : [];
-  S.traffic = results[1].status === 'fulfilled' ? results[1].value : [];
-  S.weatherError = results[0].status === 'rejected' ? results[0].reason.message : '';
-  S.trafficError = results[1].status === 'rejected' ? results[1].reason.message : '';
+  Object.assign(S, await fetchConditions(S.route));
   renderConditions();
 }
 async function loadWaypoints() {
@@ -632,46 +582,23 @@ const refreshSos = () => api(`/api/trips/${tid}/sos`).then((list) => { S.sos = n
 async function loadRoute() {
   let r = null;
   try { r = await api(`/api/trips/${tid}/route`); } catch { /* 沒路線或暫時讀不到 */ }
-  // 同一條路線（WebSocket 重連時 snapshot 會再叫一次）不要重算海拔：重算要把鏡頭拉到整條路線再拉回來
+  // 同一條路線（WebSocket 重連時 snapshot 會再叫一次）不要重算海拔：用簽章判斷，S.route 物件每次都會換
   const sig = (x) => (x?.coords?.length ? `${x.id ?? ''}:${x.coords.length}:${x.coords[0]}:${x.coords.at(-1)}` : '');
   const same = sig(r) && sig(r) === sig(S.route);
   S.route = r?.coords ? r : null;
   if (!same) S.profile = null;
   map.getSource('route')?.setData(routeGeo());
-  if (S.route && !S.profiling && S.profileSig !== sig(S.route)) { S.profileSig = sig(S.route); buildProfile(); }
+  if (S.route && S.profileSig !== sig(S.route)) { S.profileSig = sig(S.route); buildProfile(); }
   renderProgress(); renderCards(); loadConditions();
 }
 // 海拔：路線整條框進畫面、地形圖磚載入完後，沿路線取 160 個點查地形高度（除掉誇張倍率）
 function buildProfile() {
-  if (!autoFollow || !M.is3d) { renderProgress(); return; }
-  const c = S.route.coords;
-  if (!c.length) return;
-  const b = c.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(c[0], c[0]));
-  S.profiling = true;
-  M.unfollow();
-  const cam = map.cameraForBounds(b, { padding: pad(), bearing: 0, pitch: 0 });
-  M.ease({ ...(cam || {}), bearing: 0, pitch: 0, duration: 700 });
-  // 等地圖 idle（地形圖磚到齊）再取高度；地圖可能一直不 idle，最多等 4 秒，不然鏡頭永遠停在整條路線
-  let done = false;
-  const finish = () => {
-    if (done) return;
-    done = true;
-    const total = S.route.cum_km.at(-1), out = [];
-    let j = 0;
-    for (let k = 0; k <= 160; k++) {
-      const km = (total * k) / 160;
-      while (j < S.route.cum_km.length - 1 && S.route.cum_km[j + 1] < km) j++;
-      const e = map.queryTerrainElevation(c[j]);
-      out.push([km, e == null ? null : e / EXAG]);
-    }
-    S.profile = out.filter((x) => x[1] != null).length > 20 ? out.filter((x) => x[1] != null) : null;
-    if (autoFollow) M.ease({ pitch: 60, duration: 900 });
-    S.profiling = false;
-    renderProgress();
-  };
-  const settle = () => (map.isMoving() ? map.once('moveend', settle) : map.once('idle', finish));
-  requestAnimationFrame(settle);
-  setTimeout(finish, 4700);
+  if (!S.route?.coords?.length) return;
+  const sig = S.profileSig;
+  routeProfile(S.route).then((out) => {
+    if (S.profileSig !== sig) return;   // 等圖磚時換了另一條路線（同一條重新載入 S.route 物件會換，但簽章不變）
+    S.profile = out && out.filter((x) => x[1] != null);
+  }).finally(renderProgress);
 }
 // 某公里數的海拔（剖面上線性內插）
 function elevAt(km) {

@@ -140,7 +140,7 @@ function loop(now) {
 requestAnimationFrame(loop);
 
 // 地圖每秒重畫幾次（rAF 是瀏覽器給的格數，地圖不一定每格都畫）
-export function watchMap(map) {
+function watchMap(map) {
   try {
     if (!map.on || maps.includes(map)) return;
     maps.push(map);

@@ -608,9 +608,9 @@ setInterval(() => { if (X.sos.length) renderSos(); }, 5000); // 距離會變
 /* ---------- 路線（M4）：路線線條、全隊進度條、我的下一個轉彎 ---------- */
 X.route = null; X.prog = {}; // uid → { km（全隊路線上的里程）, off, nkm（走個人路線時，個人路線上的里程） }
 X.nav = null; // 偏離後幫我重算的個人路線（到下一個停靠點）；有它時轉彎提示照它，全隊路線改畫虛線
-X.offSince = 0; X.rerouting = false; X.lastReroute = 0;
-const REROUTE_AFTER_MS = 10000;   // 偏離持續 10 秒才重算（剛好經過路口、GPS 飄一下不會亂算）
-const REROUTE_COOLDOWN_MS = 30000; // 兩次重算至少隔 30 秒
+X.rerouting = false; X.lastReroute = 0;
+// 偏離與否由後端 app/offroute.py 判斷（已含連續確認、GPS 精度、方向），offr 一來就重算，不再另外等
+const REROUTE_COOLDOWN_MS = 10000; // 兩次重算至少隔 10 秒
 const turnCard = $('#qxTurn');
 
 const routeGeo = () => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: X.route?.coords || [] } });
@@ -644,12 +644,12 @@ async function loadNav(reason) {
   if (had && !X.nav && !quiet && S.trip?.status === 'live') toast('已接回車隊路線', { icon: '回', color: '#30a46c' });
   if (reason === 'routechange' && X.nav) {
     // 建立者改了路線、我不在新路線上（例如已經過了分岔口）：後端從我目前的位置幫我算好接回新路線的路
-    X.offSince = 0; X.lastReroute = Date.now();
+    X.lastReroute = Date.now();
     toast(`你不在新路線上，已幫你規劃接回`, { icon: '算', color: '#0a84ff', sub: `${fmtKm(X.nav.summary.km)} 到「${X.nav.target.name}」，到了就接上新路線` });
   }
   renderTurn();
 }
-// 偏離 10 秒就從我目前的位置（含車頭方向）重算到下一個停靠點
+// 後端判定偏離就從我目前的位置（含車頭方向；手機沒給就用後端算的移動方向）重算到下一個停靠點
 async function autoReroute() {
   const me = S.members.get(S.me), st = me?.state || {};
   if (X.rerouting || Date.now() - X.lastReroute < REROUTE_COOLDOWN_MS || st.lat == null || st.lat === '') return;
@@ -663,15 +663,15 @@ async function autoReroute() {
       const extra = X.nav.summary.km - (X.nav.team_to_km - X.nav.team_from_km);
       toast(`已重新規劃：到「${X.nav.target.name}」`, { icon: '算', color: '#0a84ff', sub: `${fmtKm(X.nav.summary.km)}・${extra >= 0 ? '多' : '少'} ${fmtKm(Math.abs(extra))}，到了就接回車隊路線` });
     }
-  } catch (err) { toast(`重新規劃失敗：${err.message}`, { icon: '!', color: '#ff9f0a', sub: '30 秒後會再試' }); }
-  X.rerouting = false; X.offSince = 0; renderTurn();
+  } catch (err) { toast(`重新規劃失敗：${err.message}`, { icon: '!', color: '#ff9f0a', sub: '10 秒後會再試' }); }
+  X.rerouting = false; renderTurn();
 }
 
 async function loadRoute() {
   try { const r = await api(`/api/trips/${tid}/route`); X.route = r?.coords ? r : null; } catch { X.route = null; }
   for (const m of S.members.values()) {
     const st = m.state || {};
-    if (st.route_km) X.prog[m.u.uid] = { km: +st.route_km, off: +st.off_m || 0 };
+    if (st.route_km) X.prog[m.u.uid] = { km: +st.route_km, off: +st.off_m || 0, offr: +st.offr || 0 };
   }
   map.getSource('qx-route')?.setData(routeGeo());
   renderProgress();
@@ -720,7 +720,7 @@ function renderProgress() {
     <div class="qx-prog-h"><b>全隊進度</b><span>${me ? `我在路線 ${fmtKm(me.km)} 處 / 全長 ${fmtKm(total)} · 剩 ${fmtKm(left)} · 約 ${etaClock((left / speedKmh(S.me)) * 60)} 到` : `全長 ${fmtKm(total)}`}</span></div>
     <div class="qx-track">
       ${ticks.map(({ w, km }) => `<i class="qx-tick" data-kind="${w.kind}" style="left:${(km / total) * 100}%" title="${esc(w.name)} · ${fmtKm(km)}"></i>`).join('')}
-      ${riders.map((m) => `<b class="qx-dot${m.u.uid === S.me ? ' me' : ''}${X.prog[m.u.uid].off > 150 ? ' off' : ''}" style="left:${Math.min(100, (X.prog[m.u.uid].km / total) * 100)}%;--c:${m.u.color}" title="${esc(m.u.nickname)} · ${fmtKm(X.prog[m.u.uid].km)}"></b>`).join('')}
+      ${riders.map((m) => `<b class="qx-dot${m.u.uid === S.me ? ' me' : ''}${X.prog[m.u.uid].offr ? ' off' : ''}" style="left:${Math.min(100, (X.prog[m.u.uid].km / total) * 100)}%;--c:${m.u.color}" title="${esc(m.u.nickname)} · ${fmtKm(X.prog[m.u.uid].km)}"></b>`).join('')}
     </div>`;
   renderTurn();
 }
@@ -731,17 +731,14 @@ function renderTurn() {
   // 自己的位置不是即時的（定位被拒、失聯、還沒回報）：舊位置算出來的「偏離路線」「N m 後右轉」會誤導，先收起來（UX-31）
   if (!X.route || !me || S.trip?.status !== 'live' || !S.members.get(S.me)?.u.active || !S.isLive?.(S.me)) { turnCard.hidden = true; return; }
   turnCard.hidden = false;
-  if (me.off > 150) {
-    // 偏離：持續 10 秒就自動重算（後端判斷偏離的門檻也是 150 m）
-    if (!X.offSince) X.offSince = Date.now();
-    if (Date.now() - X.offSince > REROUTE_AFTER_MS) autoReroute();
+  if (me.offr) {
+    autoReroute(); // 冷卻中或正在算會自己略過
     turnCard.className = 'qx-turn glass off';
     turnCard.innerHTML = X.rerouting
       ? '<b>…</b><div><div class="d">重新規劃中…</div><div class="s">從你現在的位置算到下一個停靠點</div></div>'
-      : `<b>!</b><div><div class="d">偏離路線 ${fmtKm(me.off / 1000)}</div><div class="s">${Date.now() - X.lastReroute < REROUTE_COOLDOWN_MS ? '回到藍色路線上就會繼續提示' : '再偏離一下就幫你重新規劃'}</div></div>`;
+      : `<b>!</b><div><div class="d">偏離路線 ${fmtKm(me.off / 1000)}</div><div class="s">${Date.now() - X.lastReroute < REROUTE_COOLDOWN_MS ? '回到藍色路線上就會繼續提示' : '馬上幫你重新規劃'}</div></div>`;
     return;
   }
-  X.offSince = 0;
   // 走個人路線：照個人路線的轉彎提示；沒有就照全隊路線
   const useNav = X.nav && me.nkm != null;
   const R = useNav ? X.nav : X.route, at = useNav ? me.nkm : me.km;
@@ -793,7 +790,7 @@ addEventListener('qiji:msg', (e) => {
     }
   }
   if (msg.kind === 'navroute' && msg.uid === S.me) loadNav(msg.reason);
-  if (msg.kind === 'progress') { X.prog[msg.uid] = { km: msg.km, off: msg.off_m, nkm: msg.nkm }; if (msg.uid === S.me) renderTurn(); }
+  if (msg.kind === 'progress') { X.prog[msg.uid] = { km: msg.km, off: msg.off_m, offr: msg.offr || 0, nkm: msg.nkm }; if (msg.uid === S.me) renderTurn(); }
   if (msg.kind === 'speedcam' && msg.uid === S.me) camAlert(msg);
 });
 

@@ -1,7 +1,7 @@
 ﻿# 騎跡：Windows 自動部署（工作排程器每分鐘跑一次，說明見 README.md）
 # 遠端（origin，GitHub）的 main 有新 commit、而且 GitHub Actions 的 CI 通過，就更新 C:\ride-trace：
 #   - 只改到 web/（掛載進容器）→ 不用重建，重新整理就是新版
-#   - 改到 backend/、docker-compose.yml → docker compose up -d --build
+#   - 改到 backend/、docker-compose.yml → docker compose up -d --build，成功後清掉沒在用的映像檔與舊建置快取
 # 寫 web\deployed.json（commit、時間、成功與否），手機在「設定」最下面看得到版本。
 # CI 還在跑：下一分鐘再看；CI 沒過：不部署、舊版繼續跑，deployed.json 記 blocked（設定頁會顯示）。
 # origin 不是 GitHub（例如以前的 GitLab）就不檢查 CI，直接部署。
@@ -80,6 +80,11 @@ try {
     Log '後端有改：docker compose up -d --build'
     $out = docker compose up -d --build 2>&1
     if ($LASTEXITCODE) { $ok = $false; $err = '建置失敗'; Log ($out | Select-Object -Last 30 | Out-String) }
+    else {
+      # 每次重建都會留下舊映像檔和建置快取，不清會越積越多把硬碟塞爆：刪沒在用的映像檔、3 天前的建置快取
+      docker image prune -f 2>&1 | Select-Object -Last 1 | ForEach-Object { Log "清舊映像檔：$_" }
+      docker builder prune -f --filter 'until=72h' 2>&1 | Select-Object -Last 1 | ForEach-Object { Log "清建置快取：$_" }
+    }
   }
 
   # 寫版本檔（UTF-8 無 BOM），再確認 api 回得出這個 commit

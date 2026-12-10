@@ -17,7 +17,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import events
+from . import events, offroute
 from .auth import current_uid
 from .db import K, r
 from .geo import haversine_m, project_on_route
@@ -566,7 +566,7 @@ REJOIN_FRESH_MS = 10 * 60_000  # 位置 10 分鐘內有更新的人才幫他算�
 
 async def rejoin_all(tid: str, team: dict):
     """第 3 點：建立者騎到一半改路線。每個正在騎的人用自己目前的位置判斷：
-    還在新路線上（150 m 內）就照常；不在（已經過了分岔口、或本來就在別條路）就各自算一條接回新路線的個人路線。"""
+    還在新路線上（offroute.threshold 內）就照常；不在（已經過了分岔口、或本來就在別條路）就各自算一條接回新路線的個人路線。"""
     try:
         uids = await r.smembers(K.active(tid))
         roles = await r.hgetall(K.role(tid))
@@ -574,24 +574,21 @@ async def rejoin_all(tid: str, team: dict):
         for u in uids:
             if roles.get(u) == "viewer":
                 continue
-            lat, lon, heading, speed, seen = await r.hmget(K.state(tid, u), "lat", "lon", "heading", "speed", "seen")
+            lat, lon, acc, mhd, seen = await r.hmget(K.state(tid, u), "lat", "lon", "acc", "mhd", "seen")
             if not lat or not lon or not seen or now - int(float(seen)) > REJOIN_FRESH_MS:
                 continue
             lat, lon = float(lat), float(lon)
             km, off, _ = project_on_route(team["coords"], team["cum_km"], lat, lon)
-            if off <= OFF_NEW_ROUTE_M:
+            if off <= offroute.threshold(acc):
                 continue
             await r.hsetnx(K.offroute(tid), u, round(km, 2))  # 先占住：worker 才不會在算好之前推「你偏離路線」
-            hd = float(heading) if heading and speed and float(speed) > 1 else None
+            hd = float(mhd) if mhd else None
             try:
                 await make_navroute(tid, u, team, lat, lon, hd, km, "routechange")
             except Exception:  # noqa: BLE001  算不出來：交給前端偏離 10 秒自動重算
                 await r.hdel(K.offroute(tid), u)
     except Exception:  # noqa: BLE001  背景工作，失敗不影響改路線本身
         pass
-
-
-OFF_NEW_ROUTE_M = 150  # 跟 worker 的 OFF_ROUTE_M 一樣
 
 
 @router.post("/trips/{tid}/reroute")
@@ -606,7 +603,12 @@ async def reroute(tid: str, body: RerouteIn, uid: str = Depends(current_uid)):
     # 我在全隊路線上的里程：偏離當下記下的那個值（offroute），沒有就用最新進度
     from_km = await r.hget(K.offroute(tid), uid) or await r.hget(K.progress(tid), uid)
     from_km = float(from_km) if from_km is not None else project_on_route(team["coords"], team["cum_km"], body.lat, body.lon)[0]
-    return await make_navroute(tid, uid, team, body.lat, body.lon, body.heading, from_km)
+    # 車頭方向：iPhone Safari 不給 coords.heading，前端沒帶就用 worker 從前後點算的移動方向（mhd）
+    heading = body.heading
+    if heading is None:
+        mhd = await r.hget(K.state(tid, uid), "mhd")
+        heading = float(mhd) if mhd else None
+    return await make_navroute(tid, uid, team, body.lat, body.lon, heading, from_km)
 
 
 @router.get("/trips/{tid}/navroute")
