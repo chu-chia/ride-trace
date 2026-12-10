@@ -657,12 +657,12 @@ function renderInvite() {
   const t = S.trip;
   renderWatch();
   $('#code').textContent = t.invite;
-  $('#codeNote').textContent = t.invite_valid ? '朋友掃 QR 或在首頁輸入邀請碼加入（24 小時內有效）' : '邀請碼已過期';
+  $('#codeNote').textContent = t.invite_valid ? '朋友掃 QR 或在首頁輸入邀請碼加入（成員 24 小時都沒打開行程才會過期）' : '邀請碼已過期';
   const link = `${location.origin}/?join=${t.invite}`;
-  if (window.qrcode && !$('#qr').dataset.done) {
+  if (window.qrcode && $('#qr').dataset.done !== t.invite) {
     const q = qrcode(0, 'M'); q.addData(link); q.make();
     $('#qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
-    $('#qr').dataset.done = '1';
+    $('#qr').dataset.done = t.invite;
   }
   $('#shareLink').hidden = !navigator.share;
   $('#shareLink').onclick = async () => {

@@ -119,17 +119,35 @@ class CreateIn(BaseModel):
     name: str
 
 
-@router.post("")
-async def create_trip(body: CreateIn, uid: str = Depends(current_uid)):
-    name = body.name.strip()[:30] or default_name()
-    tid = str(await r.incr("seq:trip"))
+async def new_invite(tid: str) -> str:
     for _ in range(10):
         code = "".join(secrets.choice(CODE_CHARS) for _ in range(6))
         # SET NX＋EX：邀請碼不重複，24 小時後自動失效
         if await r.set(K.invite(code), tid, nx=True, ex=INVITE_TTL):
-            break
-    else:
-        raise HTTPException(500, "產生邀請碼失敗，請再試一次")
+            return code
+    raise HTTPException(500, "產生邀請碼失敗，請再試一次")
+
+
+async def renew_invite(tid: str, code: str | None) -> str:
+    """成員打開還沒結束的行程時，邀請碼重新算 24 小時（一直沒人看才會過期）。
+    原本的碼還是自己的就續期；已經過期就先試著搶回同一個碼（朋友手上的舊連結還能用），
+    被別的行程拿走才換新碼。"""
+    if code:
+        if await r.get(K.invite(code)) == tid:
+            await r.expire(K.invite(code), INVITE_TTL)
+            return code
+        if await r.set(K.invite(code), tid, nx=True, ex=INVITE_TTL):
+            return code
+    code = await new_invite(tid)
+    await r.hset(K.trip(tid), "invite", code)
+    return code
+
+
+@router.post("")
+async def create_trip(body: CreateIn, uid: str = Depends(current_uid)):
+    name = body.name.strip()[:30] or default_name()
+    tid = str(await r.incr("seq:trip"))
+    code = await new_invite(tid)
     ts = now_ms()
     async with r.pipeline(transaction=True) as p:
         p.hset(K.trip(tid), mapping={"name": name, "owner": uid, "status": "planned", "invite": code, "created": ts})
@@ -262,7 +280,9 @@ async def trip_detail(tid: str, uid: str) -> dict:
         t.pop("watch", None)
     elif t.get("watch") and not await r.exists(K.watch(t["watch"])):
         t.pop("watch", None)  # 7 天到期
-    t["invite_valid"] = bool(t.get("invite")) and bool(await r.exists(K.invite(t["invite"])))
+    if uid and t.get("status") != "ended":
+        t["invite"] = await renew_invite(tid, t.get("invite"))
+    t["invite_valid"] = bool(t.get("invite")) and await r.get(K.invite(t["invite"])) == tid
     t["lag_km"] = float(t.get("lag_km") or LAG_DEFAULT_KM)
     t["gaps"] = {k: float(v) for k, v in (await r.hgetall(K.gap(tid))).items()}
     t["flags"] = await r.hgetall(K.lagflag(tid))
