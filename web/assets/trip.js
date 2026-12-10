@@ -1,4 +1,4 @@
-import { api, tripGate, armConfirm, $, $$, esc, avatar, initialOf, inkOn, press, clock, dur, ago, toast, teamTable, initPanel, setLabel, smoothPad, frameGate, LOW_POWER, reduceMotion, gapGlow, parkedJitter, markFocus, isWeak, eventFilter } from '/assets/common.js';
+import { api, tripGate, armConfirm, $, $$, esc, avatar, initialOf, inkOn, press, clock, dur, ago, toast, teamTable, initPanel, setLabel, smoothPad, frameGate, LOW_POWER, reduceMotion, gapGlow, parkedJitter, markFocus, isWeak, speedState, eventFilter } from '/assets/common.js';
 import { createMap, declutter, addCompass, styleMenu } from '/assets/mapbase.js';
 import { cameraGestures, resumeMs } from '/assets/gestures.js';
 import { liveSocket } from '/assets/livesock.js';
@@ -54,9 +54,7 @@ function statusOf(m) {
   // 開始前的即時位置（後端 10 分鐘 TTL）：太久沒新點就不算正在回報
   if (S.trip?.status === 'planned' && s.seen && Date.now() - +s.seen > PRE_STALE_MS) return 'none';
   if (isWeak(s)) return 'weak';
-  // 1 km/h 以下才算停車；1～5 km/h 是牽車、塞車、慢慢找路（以前 4 km/h 也寫「停車中」）
-  const kmh = (+s.speed || 0) * 3.6;
-  return kmh < 1 ? 'rest' : kmh < 5 ? 'slow' : 'ride';
+  return speedState((+s.speed || 0) * 3.6);
 }
 
 // 身分：只看的人（role＝viewer）不畫在地圖、不列在隊伍裡，只在隊友分頁寫「觀看中」；自己是只看時照樣留著（畫面很多地方要用到我）
