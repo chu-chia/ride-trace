@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0e0e14">
+<title>戰情室｜競速樣稿</title>
+<link rel="stylesheet" href="/vendor/maplibre-gl-5.24.0/maplibre-gl.css">
+<link rel="stylesheet" href="/assets/race-mock/f1.css">
+<style>
+  /* 電腦版：上方賽事列＋賽道進度、左排名塔、右分段表＋事件流、中間地圖 */
+  header{position:fixed;left:0;right:0;top:0;z-index:3;display:flex;align-items:center;gap:16px;padding:calc(var(--sat) + 10px) 18px 10px;background:linear-gradient(#000 60%,rgba(0,0,0,0))}
+  .logo{display:flex;align-items:center;gap:8px}
+  .logo i{width:26px;height:16px;background:var(--f1-red);transform:skewX(-20deg)}
+  .logo b{font:900 italic 18px/1 var(--f1-font)}
+  .race-name{font:800 italic 18px/1 var(--f1-font)}
+  .mode{padding:3px 8px;border:1px solid rgba(255,255,255,.35);border-radius:3px;font:700 11px/1.2 var(--f1-font);letter-spacing:.06em}
+  .hgrow{flex:1}
+  .hstat{text-align:right}
+  .hstat label{display:block;font:700 10px/1.2 var(--f1-font);color:var(--f1-mute);letter-spacing:.1em}
+  .hstat b{font:800 22px/1.1 var(--f1-font)}
+  .course{position:fixed;left:400px;right:390px;top:calc(var(--sat) + 66px);z-index:3;height:34px}
+  .course .rail{position:absolute;left:0;right:0;top:15px;height:4px;background:#333}
+  .course .tick{position:absolute;top:6px;height:22px;width:2px;background:#888}
+  .course .tick span{position:absolute;top:-14px;left:50%;transform:translateX(-50%);font:800 10px/1 var(--f1-font);color:var(--f1-mute)}
+  .course .tick.s span{left:0;transform:none}
+  .course .tick.f{transform:translateX(-100%)}
+  .course .tick.f span{left:auto;right:0;transform:none}
+  .course .tick.f{width:5px;background:repeating-linear-gradient(#000 0 3px,#fff 3px 6px)}
+  .course .dot{position:absolute;top:11px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--c);border:2px solid #000;transition:left .3s linear}
+  .course .dot b{position:absolute;top:14px;left:50%;transform:translateX(-50%);font:800 italic 9px/1 var(--f1-font);color:#ddd}
+  .course .dot.nolab b{visibility:hidden}
+  #tower{position:fixed;left:14px;top:calc(var(--sat) + 66px);width:370px;z-index:3}
+  /* 每位車手一列、固定不重建，名次變了只改 --i：滑動動畫不會被打斷，點下去也一定點得到 */
+  #rows{--rh:34px;position:relative}
+  #tower .trow{position:absolute;left:0;right:0;top:0;height:var(--rh);transform:translateY(calc(var(--i,0)*var(--rh)));grid-template-columns:30px 4px 1fr 74px 36px 66px;gap:8px;cursor:pointer}
+  .tower-head .sw{margin-left:auto;display:flex;border:1px solid #444;border-radius:4px;overflow:hidden}
+  .tower-head .sw[hidden]{display:none}
+  .tower-head .sw button{background:none;border:0;color:var(--f1-mute);font:800 11px/1 var(--f1-font);padding:5px 8px;cursor:pointer}
+  .tower-head .sw button.on{background:#fff;color:#000}
+  .tcols{display:grid;grid-template-columns:30px 4px 1fr 74px 36px 66px;gap:8px;padding:5px 10px 5px 0;font:700 10px/1 var(--f1-font);color:var(--f1-dim);letter-spacing:.06em}
+  .tcols span:nth-child(4),.tcols span:nth-child(5){text-align:right}
+  .trow .secs{display:flex;gap:3px;justify-content:flex-end}
+  .trow .secs .sec{flex:1;max-width:20px;height:5px}
+  #side{position:fixed;right:14px;top:calc(var(--sat) + 66px);bottom:14px;width:360px;z-index:3;display:flex;flex-direction:column;gap:12px}
+  #side .tower{display:flex;flex-direction:column;min-height:0}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{font:700 10px/1 var(--f1-font);color:var(--f1-dim);letter-spacing:.06em;text-align:right;padding:6px 8px}
+  th:first-child,td:first-child{text-align:left}
+  td{padding:6px 8px;text-align:right;border-top:1px solid var(--f1-line)}
+  td .tla{font-weight:800;font-style:italic;border-left:3px solid var(--c);padding-left:6px}
+  td.p{color:var(--f1-purple);font-weight:800} td.g{color:var(--f1-green)} td.y{color:var(--f1-yellow)} td.e{color:var(--f1-dim)}
+  #events{overflow:auto;flex:1}
+  .fol{position:fixed;left:50%;bottom:calc(var(--sab) + 18px);transform:translateX(-50%);z-index:3;display:flex;gap:6px;background:var(--f1-panel);padding:6px;border-radius:8px}
+  .fol button{white-space:nowrap;background:#2a2a36;color:#fff;border:0;border-radius:5px;padding:7px 12px;font:700 12px var(--f1-font);cursor:pointer}
+  .fol button.on{background:var(--f1-red)}
+  #lightsOv{position:fixed;left:50%;top:44%;transform:translate(-50%,-50%);z-index:10;text-align:center}
+  #lightsOv p{margin:12px 0 0;font:800 italic 18px var(--f1-font)}
+  #toast{position:fixed;left:50%;top:calc(var(--sat) + 112px);transform:translateX(-50%);z-index:6;padding:10px 16px;font:800 italic 17px/1.2 var(--f1-font);background:var(--f1-purple);border-radius:4px;opacity:0;transition:opacity .3s}
+  #toast.show{opacity:1}
+  #toast.overtake{background:#008a46} #toast.finish{background:#fff;color:#000} #toast.jump,#toast.dnf{background:var(--f1-yellow);color:#000}
+  .sheet-tabs{display:none}
+
+  /* 手機、直向平板：排名塔縮成左上窄塔；分段表／事件放底部面板（兩個分頁） */
+  @media (max-width:900px),(max-height:500px){
+    header{gap:10px;padding:calc(var(--sat) + 8px) 12px 8px}
+    .logo b,.mode{display:none}
+    .race-name{font-size:15px}
+    .hstat b{font-size:17px}
+    .hstat.lead{display:none}
+    .course{left:12px;right:12px;top:calc(var(--sat) + 50px)}
+    .course .dot b{display:none}
+    #tower{left:8px;top:calc(var(--sat) + 96px);width:168px}
+    #tower .trow{grid-template-columns:24px 4px 1fr 52px;gap:5px}
+    #rows{--rh:27px}
+    #tower .trow .pos{width:24px;font-size:12px}
+    #tower .trow .tla{font-size:12px}
+    #tower .trow .gap{font-size:12px}
+    #tower .trow .nm,#tower .trow .spd,#tower .trow .secs,.tcols{display:none}
+    .tower-head{padding:6px 8px}
+    .tower-head .f1-title{font-size:11px}
+    .tower-head .sw button{padding:4px 5px;font-size:10px}
+    #side{left:0;right:0;top:auto;bottom:0;width:auto;height:34vh;gap:0;background:#121219;border-radius:14px 14px 0 0;padding-bottom:var(--sab)}
+    #side .tower{border-radius:0;background:none;backdrop-filter:none;flex:1}
+    #side .tower-head{display:none}
+    .sheet-tabs{display:flex;gap:6px;padding:10px 12px 6px}
+    .sheet-tabs button{flex:1;background:#2a2a36;color:#fff;border:0;border-radius:6px;padding:7px;font:700 13px var(--f1-font)}
+    .sheet-tabs button.on{background:#fff;color:#000}
+    #side[data-tab="sec"] #evBox,#side[data-tab="ev"] #secBox{display:none}
+    #secBox{overflow:auto}
+    .fol{left:12px;transform:none;bottom:calc(34vh + 10px)}
+    .fol button{padding:6px 9px;font-size:11px}
+    #toast{top:auto;bottom:calc(34vh + 60px);font-size:14px;max-width:90vw;white-space:nowrap}
+    .mockbar{bottom:calc(34vh + 12px)}
+  }
+  /* 手機橫向：高度不夠放底部面板，改成右邊一欄 */
+  @media (max-height:500px) and (orientation:landscape){
+    .course{left:calc(env(safe-area-inset-left,0px) + 190px);right:264px;top:calc(var(--sat) + 54px)}
+    #tower{left:calc(env(safe-area-inset-left,0px) + 8px);top:calc(var(--sat) + 48px)}
+    #rows{--rh:24px}
+    #side{left:auto;right:8px;top:calc(var(--sat) + 48px);bottom:8px;width:244px;height:auto;border-radius:10px;padding-bottom:0}
+    .fol{left:calc(env(safe-area-inset-left,0px) + 190px);bottom:10px}
+    #toast{bottom:58px}
+    .mockbar{right:264px;bottom:12px}
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<header>
+  <div class="logo"><i></i><b>騎跡 RACE</b></div>
+  <div class="race-name" id="raceName"></div>
+  <span class="mode" id="mode"></span>
+  <div class="hgrow"></div>
+  <div class="hstat lead"><label id="leadLabel">領先者距終點</label><b class="num" id="leadLeft">-</b></div>
+  <div class="hstat"><label id="clockLabel">比賽時間</label><b class="num" id="clock">0:00</b></div>
+</header>
+<div class="course" id="course"><div class="rail"></div></div>
+<div id="tower" class="tower float">
+  <div class="tower-head"><span class="f1-title" id="towerTitle">排名</span><div class="sw" id="sw"><button class="on" data-k="interval">INT</button><button data-k="gap">GAP</button></div></div>
+  <div class="tcols"><span>POS</span><span></span><span>車手</span><span id="colGap">與前車</span><span>時速</span><span style="text-align:right">分段</span></div>
+  <div id="rows"></div>
+</div>
+<aside id="side" data-tab="sec">
+  <div class="sheet-tabs"><button class="on" data-t="sec">分段計時</button><button data-t="ev">事件</button></div>
+  <div class="tower" id="secBox"><div class="tower-head"><span class="f1-title">分段計時</span></div><table id="secTable"></table></div>
+  <div class="tower" id="evBox" style="flex:1"><div class="tower-head"><span class="f1-title">事件</span></div><div id="events"></div></div>
+</aside>
+<div class="fol" id="fol"><button class="on" data-f="lead">跟拍領先者</button><button data-f="all">看全賽道</button><button data-f="pick">跟拍選取的人</button></div>
+<div id="lightsOv" hidden><div class="lights" id="lights"></div><p id="lightsText">準備起跑</p></div>
+<div id="toast"></div>
+
+<script src="/vendor/maplibre-gl-5.24.0/maplibre-gl.js"></script>
+<script type="module">
+import { createSim, raceMap, userHold, mockBar, loop, draggable, MARKS, SECTORS, PENALTY, fmtClock, fmtDelta, coordAt, bearingAt, MODE, RACE_NAME } from '/assets/race-mock/sim.js';
+const $ = (s, el = document) => el.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const sim = createSim();
+const compact = matchMedia('(max-width:900px),(max-height:500px)'), landscape = matchMedia('(max-height:500px) and (orientation:landscape)');   // 要跟上面的 CSS 一致
+const { map, update } = raceMap($('#map'), { zoom: 13, center: coordAt(MARKS[0].km) });
+map.setPitch(50);
+mockBar();
+draggable($('#tower'), $('#tower .tower-head'));
+$('#raceName').textContent = `${RACE_NAME}${MODE === 'race' ? ' 爬坡賽' : ' 計時賽'}`;
+$('#mode').textContent = MODE === 'race' ? '同時出發' : '計時賽';
+$('#clockLabel').textContent = MODE === 'race' ? '比賽時間' : '開賽後';
+$('#leadLabel').textContent = MODE === 'race' ? '領先者距終點' : '最前面的人距終點';
+$('#towerTitle').textContent = MODE === 'race' ? '排名' : '計時排名';
+$('#lights').innerHTML = Array.from({ length: 5 }, () => '<div class="pod"><i></i><i></i><i></i><i></i></div>').join('');
+
+let gapKey = 'interval', follow = 'lead', picked = sim.me, rezoom = true;
+if (MODE === 'tt') { $('#sw').hidden = true; $('#colGap').textContent = '與最快'; }
+$('#sw').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; gapKey = b.dataset.k; $$('#sw button').forEach((x) => x.classList.toggle('on', x === b)); $('#colGap').textContent = gapKey === 'interval' ? '與前車' : '與第一'; };
+function setFollow(f) {   // lead／all／pick；free＝使用者自己在看地圖，按任何一顆按鈕就回來跟拍
+  follow = f; rezoom = true;
+  $$('#fol button').forEach((x) => x.classList.toggle('on', x.dataset.f === f));
+  if (f === 'all') fitAll();
+}
+$('#fol').onclick = (e) => { const b = e.target.closest('button'); if (b) setFollow(b.dataset.f); };
+const held = userHold(map, { onDrag: () => setFollow('free') });
+$('.sheet-tabs').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; $('#side').dataset.tab = b.dataset.t; $$('.sheet-tabs button').forEach((x) => x.classList.toggle('on', x === b)); };
+$('#rows').onclick = (e) => { const row = e.target.closest('.trow'); if (!row) return; picked = sim.riders[row.dataset.id]; setFollow('pick'); };
+// 地圖要避開四周的面板；用當下的版面算，手機轉方向也對
+function pad(all) {
+  if (landscape.matches) return { top: all ? 100 : 50, bottom: all ? 60 : 0, left: 190, right: 264 };
+  if (compact.matches) return { top: all ? 130 : 90, bottom: innerHeight * 0.34 + (all ? 50 : 0), left: 180, right: all ? 20 : 0 };
+  return { top: all ? 130 : 100, bottom: all ? 70 : 0, left: 395, right: 385 };
+}
+function fitAll() {
+  const a = MARKS[0].km, z = MARKS.at(-1).km, pts = Array.from({ length: 9 }, (_, i) => coordAt(a + (z - a) * i / 8));
+  const b = pts.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
+  map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });   // 跟拍留下的 padding 會跟 fitBounds 的相加
+  map.fitBounds(b, { padding: pad(true), pitch: 30, bearing: 0, duration: 800 });
+}
+
+// 賽道進度條
+const total = MARKS.at(-1).km - MARKS[0].km;
+const pct = (km) => `${Math.max(0, Math.min(100, (km - MARKS[0].km) / total * 100))}%`;
+$('#course').insertAdjacentHTML('beforeend', MARKS.map((m, i) => `<div class="tick ${i === 0 ? 's' : i === MARKS.length - 1 ? 'f' : ''}" style="left:${pct(m.km)}"><span>${i === 0 ? 'START' : i === MARKS.length - 1 ? 'FIN' : m.name}</span></div>`).join('')
+  + sim.riders.map((r) => `<div class="dot" data-id="${r.id}" style="--c:${r.c}"><b>${r.t}</b></div>`).join(''));
+
+// 事件流＋轉播式提示
+const evEl = $('#events');
+let toastT;
+const addEv = (e) => evEl.insertAdjacentHTML('afterbegin', `<div class="evt ${e.type}"><i class="tag"></i><time class="num">${fmtClock(Math.max(0, e.t), 0)}</time><span>${e.text}</span></div>`);
+sim.events.slice().reverse().forEach(addEv);   // 快轉（?t=）時先補上已發生的事件
+sim.on((e) => {
+  addEv(e);
+  if (['purple', 'overtake', 'finish', 'jump', 'dnf', 'go'].includes(e.type)) {
+    const t = $('#toast'); t.textContent = e.text; t.className = `show ${e.type}`;
+    clearTimeout(toastT); toastT = setTimeout(() => { t.className = e.type; }, 2400);
+  }
+});
+
+// 進度條上的名字：由名次在前的先放，太擠的只留圓點
+function courseLabels(st) {
+  const w = $('#course').clientWidth, used = [];
+  for (const x of st) {
+    const px = parseFloat(pct(x.r.km)) / 100 * w, hide = used.some((u) => Math.abs(u - px) < 32);
+    if (!hide) used.push(px);
+    $(`#course .dot[data-id="${x.r.id}"]`).classList.toggle('nolab', hide);
+  }
+}
+
+// 排名塔：每人一列只建一次，之後只改內容和名次
+const put = (el, k, v) => { if (el[k] !== v) el[k] = v; };
+const prevPos = new Map(), upUntil = new Map();
+$('#rows').style.height = `calc(${sim.riders.length} * var(--rh))`;
+$('#rows').innerHTML = sim.riders.map((r) => `<div class="trow ${r.me ? 'me' : ''}" data-id="${r.id}" style="--c:${r.c}">
+  <span class="pos num"></span><i class="bar"></i><span class="tla">${r.t}<span class="nm">${r.n}</span> <span class="badge pen" hidden>+${PENALTY}</span> <span class="badge fin" hidden>FIN</span></span>
+  <span class="gap num"></span><span class="spd num"></span><span class="secs">${'<i class="sec"></i>'.repeat(SECTORS)}</span></div>`).join('');
+const rowEls = new Map([...$('#rows').children].map((el) => [Number(el.dataset.id), el]));
+function gapText(x) {
+  if (x.state === 'DNF') return '<span class="badge dnf">DNF</span>';
+  if (x.state === 'WAIT') return '<span class="badge wait">待發</span>';
+  if (x.pos === 1) return x.r.total != null ? fmtClock(x.r.total) : 'LEADER';
+  return x[gapKey] == null ? '-' : fmtDelta(x[gapKey]);
+}
+function renderTower(st) {
+  const now = performance.now();
+  for (const x of st) {
+    const r = x.r, el = rowEls.get(r.id);
+    if (prevPos.has(r.id) && prevPos.get(r.id) > x.pos) upUntil.set(r.id, now + 1500);
+    prevPos.set(r.id, x.pos);
+    el.style.setProperty('--i', x.pos - 1);
+    el.classList.toggle('up', (upUntil.get(r.id) || 0) > now);
+    el.classList.toggle('dnf', r.dnf);
+    el.classList.toggle('sel', r === picked && follow === 'pick');
+    put($('.pos', el), 'textContent', String(x.pos));
+    put($('.pen', el), 'hidden', !r.penalty);
+    put($('.fin', el), 'hidden', r.total == null || x.pos === 1);
+    put($('.gap', el), 'innerHTML', gapText(x));
+    put($('.spd', el), 'textContent', r.dnf || x.state === 'WAIT' ? '' : String(Math.round(r.spd)));
+    [...$('.secs', el).children].forEach((c, s) => put(c, 'className', `sec ${sim.sectorColor(s, r.splits[s])}`));
+  }
+}
+function renderSectors(st) {
+  $('#secTable').innerHTML = `<tr><th>車手</th>${Array.from({ length: SECTORS }, (_, s) => `<th>S${s + 1}</th>`).join('')}<th>總時間</th></tr>`
+    + st.map((x) => `<tr><td><span class="tla" style="--c:${x.r.c}">${x.r.t}</span></td>${x.r.splits.map((v, s) => `<td class="num ${v == null ? 'e' : sim.sectorColor(s, v)}">${v == null ? '—' : fmtClock(v)}</td>`).join('')}<td class="num">${x.r.dnf ? 'DNF' : x.r.total != null ? fmtClock(x.r.total) : '—'}</td></tr>`).join('');
+}
+
+let bearing = 0, lastUi = 0, first = true;
+loop((dt, now) => {
+  sim.tick(dt);
+  const grid = sim.phase === 'grid' || sim.phase === 'lights';
+  $('#lightsOv').hidden = !grid;
+  if (grid) { [...$('#lights').children].forEach((p, i) => p.classList.toggle('on', i < sim.lights)); $('#lightsText').textContent = sim.lights ? '燈滅就出發' : '準備起跑'; }
+  const st = sim.standings();
+  if (now - lastUi > 250) {   // 排名塔每秒更新 4 次就夠
+    lastUi = now;
+    renderTower(st); renderSectors(st);
+    $('#clock').textContent = fmtClock(Math.max(0, sim.t), 0);
+    const running = sim.riders.filter((r) => r.total == null && !r.dnf);
+    const front = running.reduce((a, r) => (!a || r.km > a.km ? r : a), null);
+    $('#leadLeft').textContent = !running.length ? '比賽結束' : MODE === 'race' && sim.finished.length ? '已完賽' : `${Math.max(0, MARKS.at(-1).km - front.km).toFixed(1)} km`;
+    for (const r of sim.riders) { const d = $(`#course .dot[data-id="${r.id}"]`); d.style.left = pct(r.km); d.style.opacity = r.dnf ? 0.3 : 1; }
+    courseLabels(st);
+  }
+  if (follow !== 'all' && follow !== 'free' && !held()) {
+    const runners = st.filter((x) => x.r.total == null && !x.r.dnf && x.state !== 'WAIT');
+    const who = follow === 'pick' ? picked : (MODE === 'race' ? (runners[0]?.r || st[0].r) : runners.sort((a, b) => b.r.km - a.r.km)[0]?.r || st[0].r);
+    const tb = bearingAt(who.km), diff = ((tb - bearing + 540) % 360) - 180;
+    bearing = first ? tb : (bearing + diff * 0.04 + 360) % 360; first = false;
+    const cam = { center: coordAt(who.km), bearing, padding: pad(false) };
+    if (rezoom) { cam.zoom = compact.matches ? 14.6 : 15; cam.pitch = 55; rezoom = false; }   // 只有換跟拍對象時重設縮放，之後保留使用者自己捏的
+    map.jumpTo(cam);
+    update(sim.riders, who);
+  } else update(sim.riders, null);
+});
+</script>
+</body>
+</html>
