@@ -43,7 +43,7 @@ TOAST = "async () => { const m = await import('/assets/common.js'); m.toast('版
 
 
 def setup():
-    user = f"lay{int(time.time()) % 100000}"
+    user = f"lay{os.getpid()}_{int(time.time()) % 100000}"  # 帶行程編號：trip、race 兩組可以同時跑
     tok = call("POST", "/api/register", {"username": user, "password": "layout-check-pw"})["token"]
     trip = call("POST", "/api/trips", {"name": "版面檢查用的超長行程名稱：北橫拉拉山上巴陵"}, tok)
     tid = trip.get("id") or trip.get("trip", {}).get("id")
