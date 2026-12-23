@@ -32,7 +32,7 @@ def now_ms() -> int:
 
 def clock(ms: int) -> str:
     """1:23.4；一小時以上 1:02:03.4。先四捨五入到 0.1 秒再拆，不會出現 0:60.0"""
-    n = round(ms / 100)
+    n = (ms + 50) // 100   # 剛好一半時進位，跟前端 fmtClock 一致（round() 會取偶數）
     m, s = divmod(n, 600)
     h, m = divmod(m, 60)
     return (f"{h}:{m:02d}" if h else f"{m}") + f":{s // 10:02d}.{s % 10}"

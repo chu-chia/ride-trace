@@ -252,6 +252,8 @@ advance_alert_ts = r.register_script(ADVANCE_LUA)
 # 偏離路線（on=0）的點不推進；回到路線那一點一次補過線，時間用回來的時間、標 cut，不算全場最快。
 # 計時賽：停在起點線上（線後 tol 內、慢於 vmin）算還沒出發，GPS 飄過線不會開始跑錶；騎回線後面就重新出發。
 # 同時出發：燈滅前的點只記位置；燈滅那一刻人已經超過起點線 tol 以上＝偷跑加罰秒。
+# 前後兩點隔超過 GAP（停車時手機很久才送一次）不能當成等速前進：同時出發看燈滅前最後一點在哪，
+# 計時賽用當下速度回推過線時間。沒有證據就不罰。
 # KEYS: rider, pass, splits, best, finish, go
 # ARGV: uid, ts, km, on(1/0), mode(race/tt), 罰秒(ms), 偷跑容許(km), 偷跑最遠(km), 時速上限(km/h),
 #       起步速度(m/s), 手機回報的速度(m/s，沒有＝-1), 計時點里程…
@@ -262,6 +264,7 @@ local uid, ts, km = ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3])
 local mode, pen = ARGV[5], tonumber(ARGV[6])
 local tol, far, vmax = tonumber(ARGV[7]), tonumber(ARGV[8]), tonumber(ARGV[9])
 local vmin, spd = tonumber(ARGV[10]), tonumber(ARGV[11])
+local GAP = 3000
 local M = {}
 for i = 12, #ARGV do M[#M + 1] = tonumber(ARGV[i]) end
 local h = redis.call('HMGET', KEYS[1], 'ts', 'km', 'next', 't0', 'off', 'total', 'last', 'pen')
@@ -282,7 +285,9 @@ local function push(...) for _, v in ipairs({...}) do out[#out + 1] = v end end
 if mode == 'race' and not t0 then
   t0 = go
   local kgo
-  if pts and go - pts < 120000 then kgo = pkm + (km - pkm) * (go - pts) / (ts - pts)
+  if pts and go - pts < 120000 then
+    kgo = pkm
+    if ts - pts <= GAP then kgo = pkm + (km - pkm) * (go - pts) / (ts - pts) end
   elseif km >= M[1] and km <= M[1] + far then kgo = M[1] end
   if kgo and kgo >= M[1] and kgo <= M[1] + far then
     nxt, last = 2, go
@@ -311,6 +316,9 @@ if pkm then
     local tc = ts
     if not skip then tc = math.floor(pts + (M[nxt] - pkm) / (km - pkm) * (ts - pts) + 0.5) end
     if mode == 'race' and tc < go then tc = go end
+    if mode == 'tt' and nxt == 1 and not skip and ts - pts > GAP and spd >= vmin then
+      tc = math.max(tc, math.floor(ts - (km - M[1]) * 1000000 / spd + 0.5))
+    end
     local split, top, total, place = 0, 0, -1, 0
     if nxt == 1 then
       if mode == 'tt' then t0 = tc end

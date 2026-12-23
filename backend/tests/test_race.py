@@ -139,6 +139,28 @@ def test_燈滅前超過起點線算偷跑_加罰秒():
     assert ev.count("race_jump") == 1
 
 
+def test_燈滅前很久沒有新的點_不能證明偷跑就不罰():
+    async def go():
+        await setup()
+        await ride("1", [(-12, 0.98), (1, 1.02), (100, 3.0), (200, 5.0)])    # 停著 12 秒沒送點，燈滅後才起步
+        await ride("2", [(-12, 1.05), (1, 1.10), (100, 3.0), (201, 5.0)])    # 燈滅前那一點就已經超過起點線
+        return rows(await table()), await types()
+    x, ev = run(go())
+    assert (x["1"]["pen"], x["1"]["total"]) == (0, 200_000)
+    assert (x["2"]["pen"], x["2"]["total"]) == (10, 211_000)
+    assert ev.count("race_jump") == 1
+
+
+def test_計時賽起步前很久沒有新的點_用當下速度回推過線時間():
+    async def go():
+        await setup("tt")
+        for s, km, v in [(0, 0.98, 0.0), (30, 1.02, 10.0), (128, 3.0, 20.0), (228, 5.0, 20.0)]:
+            await race.on_point(T, "1", km, True, GO + s * 1000, v)
+        return rows(await table())["1"]
+    x = run(go())
+    assert x["total"] == 200_000     # 過線 20 公尺、10 m/s → 28 秒出發，不是等速內插的 15 秒
+
+
 def test_燈滅後才有第一個點_剛好在線上也算出發():
     async def go():
         await setup()
@@ -202,6 +224,7 @@ def test_分段加起來等於總時間_不管點怎麼來(data):
     async def go():
         await setup(mode, riders=("1",))
         ts, km, far = -2000, 0.97, 0.0
+        await race.on_point(T, "1", km, True, GO + ts)     # 先在線後定位；第一個點就在線前面的人本來就要退回去
         for ms, v in [*steps, *[(3000, 25.0)] * 70]:
             ts += ms
             km = max(0.0, km + v * ms / 1e6)

@@ -159,7 +159,8 @@ def reset_trip(tid: str, lap: int, bot_names: list[str], self_names: list[str] =
     keys = set()
     for pat in (f"track:{tid}:*", f"ts:{tid}:*", f"hb:{tid}:*", f"trip:{tid}:state:*", f"trip:{tid}:stats:*",
                 f"trip:{tid}:arrived:*", f"trip:{tid}:allin:*", f"roadevt:{tid}:*", f"wxevt:{tid}:*",
-                f"roadevchk:{tid}:*", f"wxchk:{tid}:*", f"push:calm:{tid}:*"):
+                f"roadevchk:{tid}:*", f"wxchk:{tid}:*", f"push:calm:{tid}:*",
+                f"race:{tid}:*"):
         keys.update(rd.scan_iter(pat, count=1000))
     keys.update(f"trip:{tid}:{k}" for k in ("geo", "progress", "lagflag", "gap", "sos", "offroute", "stuck",
                                               "lagchk", "events", "active"))
@@ -175,6 +176,7 @@ def reset_trip(tid: str, lap: int, bot_names: list[str], self_names: list[str] =
     now = int(time.time() * 1000)
     p.hset(f"trip:{tid}", mapping={"status": "live", "started": now, "demo": 1, "demo_lap": lap})
     p.hdel(f"trip:{tid}", "ended_at")
+    p.hdel(f"race:{tid}", "done", "lights")  # 競速：設定留著，成績跟著清
     riders = uids + selves
     if riders:
         p.sadd(f"trip:{tid}:members", *riders)
