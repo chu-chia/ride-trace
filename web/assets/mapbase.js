@@ -227,6 +227,9 @@ export function createMap(container, { style = 'dark', center = [121.0, 23.8], z
     const base = { map, style: cur, styleName: STYLES[cur].name, is3d: false, down: true, nextStyle: () => STYLES[cur].name };
     return new Proxy(base, { get: (t, k) => (k in t ? t[k] : () => {}) });  // 其他方法（follow、set3d…）都是空的
   }
+  // 手機切到背景時系統可能收回 WebGL，MapLibre 這段時間沒有樣式，getLayer／getSource 會丟錯，
+  // 各頁的畫面迴圈就停在那裡，回來也不會再動。當成「還沒有這個圖層」，恢復後它會自己把樣式和圖層放回來
+  for (const k of ['getLayer', 'getSource']) { const get = map[k].bind(map); map[k] = (id) => (map.style ? get(id) : undefined); }
   // rotate：只有平面、但可以旋轉（規劃頁，像 Google／Apple 地圖雙指轉，指北針回正）；足跡頁的迷霧照北方朝上畫，不轉
   if (!rotate && interactive) map.touchZoomRotate.disableRotation();
   // ?perf=1 時交給量測浮層算地圖每秒重畫幾次（perf.js 是非同步載入，可能比地圖晚到，所以兩邊都接）
