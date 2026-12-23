@@ -333,6 +333,33 @@ async def standings(tid: str, cfg: dict) -> dict:
             "best": {k: {"ms": int(v), "uid": best.get(f"u{k}")} for k, v in best.items() if k.isdigit()}}
 
 
+async def replay_data(tid: str) -> dict | None:
+    """回放排名塔的原始資料。任何時間點的名次由前端 race-replay.js 算（拖時間軸不用一直問伺服器），規則跟 standings 一樣。
+    越線從 Stream race:{tid}:splits 讀，里程對時間的曲線從 ZSET race:{tid}:pass:{uid} 讀。還沒有人開始計時就是 None。
+
+    cross：[第幾段, 過線時間, 這段用時, 是不是補記]；curve：[時間, 里程]，都依時間排好"""
+    cfg = await load_cfg(tid)
+    if not cfg or not await started(tid):
+        return None
+    st = await standings(tid, cfg)
+    t0s = [x["t0"] for x in st["rows"] if x["t0"] is not None]
+    if not t0s:
+        return None
+    riders = {x["uid"]: {**{k: x[k] for k in ("uid", "state", "t0", "total", "pen")}, "cross": []}
+              for x in sorted(st["rows"], key=lambda x: int(x["uid"]))}   # 依加入順序，不是最後名次
+    async with r.pipeline(transaction=False) as p:
+        p.xrange(K.race_splits(tid))
+        for u in riders:
+            p.zrange(K.race_pass(tid, u), 0, -1, withscores=True)
+        splits, *curves = await p.execute()
+    for _, f in splits:
+        if f["uid"] in riders and f["mark"] != "1":   # 第 1 條是起點線，時間就是 t0
+            riders[f["uid"]]["cross"].append([int(f["mark"]) - 1, int(f["ts"]), int(f["split"]), f["cut"] == "1"])
+    for x, curve in zip(riders.values(), curves):
+        x["curve"] = sorted([int(t), round(km, 4)] for t, km in curve)
+    return {"mode": cfg["mode"], "marks": cfg["marks"], "start": min(t0s), "riders": list(riders.values())}
+
+
 def rank_score(x: dict, mode: str) -> float:
     """排名塔 ZSET 的分數：越大越前面。完賽 > 騎乘中 > 還沒出發 > 退賽"""
     if x["state"] == "FIN":

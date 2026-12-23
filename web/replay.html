@@ -15,6 +15,7 @@
 <title>回放｜騎跡 RideTrace</title>
 <link rel="stylesheet" href="/vendor/maplibre-gl-5.24.0/maplibre-gl.css">
 <link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="/assets/race.css">
 <style>
   body{overflow:hidden}
   /* 回放版面照改版原型（ride-trace-redesign/replay.html）：
@@ -143,6 +144,16 @@
     #peek{display:flex;flex-direction:column}
     .maplibregl-ctrl-bottom-right{bottom:calc(var(--sheet-h,120px) + 4px)}
   }
+  /* 競速：排名塔（race-tower.js）。電腦在左欄右邊，手機直向在標題列下面；都能抓著標題列拖走 */
+  #tower{position:fixed;z-index:8;top:max(var(--edge),env(safe-area-inset-top,0px));left:calc(max(var(--edge),var(--sai-l,env(safe-area-inset-left,0px))) + var(--panel-w) + var(--edge));width:176px;--rh:29px}
+  #tower .tw-rows{max-height:calc(100dvh - 220px)}
+  body:has(.panel.small) #tower{left:calc(max(var(--edge),var(--sai-l,env(safe-area-inset-left,0px))) + var(--panel-mini-w) + var(--edge))}
+  @media (min-width:1200px) and (min-height:521px){#tower{width:352px;--rh:34px}}
+  @media (min-width:761px) and (max-height:520px){#tower{--rh:26px}#tower .tw-rows{max-height:calc(100dvh - 150px)}}
+  @media (max-width:760px){
+    #tower,body:has(.panel.small) #tower{left:max(8px,var(--sai-l,env(safe-area-inset-left,0px)));top:calc(var(--sat) + 64px)}
+    #tower .tw-rows{max-height:calc(7 * var(--rh))}
+  }
 </style>
 </head>
 <body>
@@ -156,6 +167,9 @@
 
 <div class="rtop" id="rtop"></div>
 <div class="pbar" id="pbar"></div>
+
+<!-- 競速行程才有（replay.js） -->
+<div class="r-tower tw" id="tower" aria-label="排名" hidden></div>
 
 <aside class="panel solid" id="panel">
   <button class="handle" aria-expanded="true"></button>

@@ -4,6 +4,7 @@ import math
 
 from fastapi import APIRouter, Depends, Query
 
+from . import race
 from .auth import current_uid
 from .db import K, r
 from .events import event_from_stream
@@ -193,8 +194,29 @@ async def replay(tid: str, uid: str = Depends(current_uid)):
         ends = [e for e in evs if e.get("type") == "end"]
         detail["ended_reason"] = ends[-1]["text"] if ends else ""
     detail["t0"], detail["t1"] = t0, t1
+    detail["race"] = await race_replay(tid, detail["members"], evs)
     detail["routes"] = await route_history(tid)
     return detail
+
+
+async def race_replay(tid: str, members: list[dict], evs: list[dict]) -> dict | None:
+    """競速行程的回放資料；不是競速、還沒開始比就是 None。
+    out：沒完賽的人什麼時候離開比賽（按退出的時間，沒按就是最後一個軌跡點），之後在排名塔是「退賽」。"""
+    d = await race.replay_data(tid)
+    if not d:
+        return None
+    quits: dict[str, int] = {}
+    for e in evs:
+        if e["type"] == "race_reset":   # 重新比賽：之前的退出不算
+            quits.clear()
+        elif e["type"] == "race_dnf":
+            quits[e["uid"]] = e["ts"]
+    last = {m["uid"]: m["track"][-1][0] for m in members if m["track"]}
+    for x in d["riders"]:
+        u = x["uid"]
+        x["curve"] = _thin(x["curve"])
+        x["out"] = quits.get(u) or last.get(u) or d["start"] if x.pop("state") == "DNF" else None
+    return d
 
 
 ROUTE_PTS = 1500  # 回放只是畫線，抽稀到 1500 點內

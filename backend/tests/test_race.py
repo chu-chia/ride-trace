@@ -1,4 +1,4 @@
-"""競速模式：越線內插、分段、全場最快、偷跑、偏離、亂序與重送、名次與差距、設定 API。"""
+"""競速模式：越線內插、分段、全場最快、偷跑、偏離、亂序與重送、名次與差距、設定 API、回放資料。"""
 import asyncio
 
 import pytest
@@ -7,9 +7,10 @@ from fastapi.testclient import TestClient
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from app import race, race_api, trips, worker
+from app import events, race, race_api, replay, trips, worker
 from app.auth import current_uid
 from app.db import K
+from app.events import event_from_stream
 from tests.conftest import FAKE, reset
 
 T = "7"
@@ -525,3 +526,58 @@ def test_換路線_計時點貼到新路線上_太遠就回到預設(line, monke
     assert [m["km"] for m in run(race.load_cfg(T))["marks"]] == [0.2, 9.8]
     run(race.on_route_change(T, None))
     assert run(race.load_cfg(T)) is None and run(FAKE.hget(K.trip(T), "race")) is None
+
+
+# ---- 回放的排名塔 ----
+
+async def replay_of(tracks):
+    """tracks：{uid: 最後一個軌跡點離 GO 幾秒}"""
+    evs = [event_from_stream(i, f) for i, f in await FAKE.xrange(K.events(T))]
+    members = [{"uid": u, "track": [] if s is None else [[GO + s * 1000, 24, 121]]} for u, s in tracks.items()]
+    return await replay.race_replay(T, members, evs)
+
+
+def test_回放資料_越線紀錄_曲線_離開比賽的時間():
+    async def go():
+        await setup()
+        await ride("1", [(-5, 0.99), (0, 0.99), (10, 1.09), (100, 2.9), (110, 3.1), (200, 4.95), (204, 5.05)])
+        await ride("2", [(0, 1.0), (60, 2.0)])
+        await ride("3", [(0, 1.0), (30, 1.5)])
+        await FAKE.sadd(K.race_dnf(T), "3")
+        await events.emit(T, "race_dnf", "3", "退出比賽", ts=GO + 40_000)
+        await FAKE.hset(K.trip(T), "status", "ended")
+        return await replay_of({"1": 300, "2": 90, "3": 500})
+    d = run(go())
+    assert (d["mode"], d["start"], [m["km"] for m in d["marks"]]) == ("race", GO, MARKS)
+    a, b, c = d["riders"]
+    assert [x["uid"] for x in d["riders"]] == ["1", "2", "3"]
+    assert (a["t0"], a["total"], a["pen"], a["out"]) == (GO, 202_000, 0, None)
+    assert a["cross"] == [[1, GO + 105_000, 105_000, False], [2, GO + 202_000, 97_000, False]]
+    assert a["curve"] == [[GO + 1000, 1.0], [GO + 10_000, 1.09], [GO + 100_000, 2.9], [GO + 105_000, 3.0], [GO + 110_000, 3.1],
+                          [GO + 200_000, 4.95], [GO + 202_000, 5.0]]   # 燈滅時在線後 10 m，1 秒後才過起點線
+    assert (b["cross"], b["total"], b["out"]) == ([], None, GO + 90_000)     # 沒按退出：最後一個軌跡點
+    assert c["out"] == GO + 40_000                                          # 按了退出：那個時間
+    assert "state" not in a
+
+
+def test_回放資料_重新比賽前的退出不算():
+    async def go():
+        await setup(riders=("1", "2"))
+        await events.emit(T, "race_dnf", "1", "退出比賽", ts=GO - 60_000)
+        await events.emit(T, "race_reset", "1", "重新比賽", ts=GO - 50_000)
+        await ride("1", [(0, 1.0), (60, 2.0)])
+        await FAKE.hset(K.trip(T), "status", "ended")
+        return await replay_of({"1": 70, "2": None})
+    a, b = run(go())["riders"]
+    assert a["out"] == GO + 70_000
+    assert (b["t0"], b["curve"], b["out"]) == (None, [], GO)                 # 從頭到尾沒有資料：一開始就是退賽
+
+
+def test_回放資料_不是競速或還沒開始比就沒有():
+    async def go():
+        none = await replay_of({"1": 10})
+        await setup("tt")
+        waiting = await replay_of({"1": 10})
+        await ride("1", [(0, 0.9), (10, 1.1), (60, 1.5), (120, 0.9)])       # 過線又騎回起點線後面：重新等待出發
+        return none, waiting, await replay_of({"1": 10})
+    assert run(go()) == (None, None, None)

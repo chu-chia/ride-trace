@@ -1,8 +1,10 @@
-// 回放：全隊同步、時間軸＋倍速、事件標記、跟拍鏡頭、依速度／海拔上色、海拔與速度曲線
+// 回放：全隊同步、時間軸＋倍速、事件標記、跟拍鏡頭、依速度／海拔上色、海拔與速度曲線；競速行程多一座跟著時間變的排名塔
 import { api, tripGate, $, $$, esc, teamTable, initialOf, inkOn, press, clock, dur, initPanel, setLabel, smoothPad, frameGate, reduceMotion, markFocus, avatar } from '/assets/common.js';
 import { createMap, declutter, addCompass, flatZoom, styleMenu } from '/assets/mapbase.js';
 import { cameraGestures } from '/assets/gestures.js';
-import { raceEv } from '/assets/race-core.js';
+import { raceEv, midMarks, fmtClock } from '/assets/race-core.js';
+import { raceReplay } from '/assets/race-replay.js';
+import { raceTower } from '/assets/race-tower.js';
 
 // 側欄收合（電腦收合鈕／手機拉把手）與其他地圖頁一致
 let PADS = null;
@@ -27,7 +29,7 @@ NARROW.addEventListener('change', placeControls);
 const PANEL = initPanel($('#panel'), 'replay', { onChange: () => setTimeout(() => PADS?.refresh(), innerWidth <= 760 ? 0 : 300) });
 
 const tid = new URLSearchParams(location.search).get('id');
-await tripGate(tid);  // 錯誤 id／非成員／被移出：和行程頁、戰情室同一個錯誤畫面
+const info = await tripGate(tid);  // 錯誤 id／非成員／被移出：和行程頁、戰情室同一個錯誤畫面
 // 返回：從哪裡進來就回哪裡（data-back，見 back.js）；直接開網址時備用回首頁
 $('#back').href = '/';
 
@@ -55,7 +57,10 @@ catch (err) {
 }
 const riders = data.members.filter((m) => m.track.length > 1);
 const t0 = data.t0, t1 = data.t1;
-const R = { t: t0, playing: false, rate: 60, follow: 'all', away: false, headingUp: true, followTarget: 'all', color: 'rider', sel: riders[0]?.uid, bearing: null, zoomed: false };
+// 競速行程：任何時間點的名次由 race-replay.js 算；停在起跑前 5 秒，比賽很短所以多一個 1 倍速
+const RACE = data.race && raceReplay(data.race);
+const HOME = RACE ? Math.max(t0, Math.min(t1, RACE.start - 5000)) : t0;
+const R = { t: HOME, playing: false, rate: RACE ? 10 : 60, follow: 'all', away: false, headingUp: true, followTarget: 'all', color: 'rider', sel: riders[0]?.uid, bearing: null, zoomed: false };
 
 $('#tName').textContent = data.name;
 document.title = `${data.name} · 回放`;
@@ -179,6 +184,33 @@ for (const m of riders) {
   m.marker = new maplibregl.Marker({ element: el, anchor: 'center', opacityWhenCovered: '1', subpixelPositioning: true }).setLngLat([m.track[0][2], m.track[0][1]]).addTo(map);
 }
 
+/* ---------- 競速：起點線、計時點、終點線，排名塔 ---------- */
+let tower = null;
+if (RACE) {
+  const marks = data.race.marks;
+  marks.forEach((m, i) => {
+    const el = document.createElement('div');
+    el.className = `r-mark ${i === 0 ? 'start' : i === marks.length - 1 ? 'finish' : 'mid'}`;
+    el.innerHTML = `<span>${esc(m.name)}</span>`;
+    new maplibregl.Marker({ element: el, anchor: 'bottom', opacityWhenCovered: '0.35' }).setLngLat([m.lon, m.lat]).addTo(map);
+  });
+  midMarks(map);
+  $('#tower').hidden = false;
+  tower = raceTower($('#tower'), {
+    user: (uid) => data.members.find((m) => m.uid === uid) || { nickname: '？', color: '#888' }, me: info.me,
+    onPick: (uid) => { if (riders.some((m) => m.uid === uid)) pick(uid); }, posKey: 'qiji:pos:tower-replay',
+  });
+  $$('#rate button').forEach((b, i) => { const x = [1, 10, 60][i]; b.dataset.x = x; b.textContent = `${x}×`; b.classList.toggle('on', x === R.rate); });
+}
+function renderTower(flash) {
+  if (!RACE) return;
+  const { rows, best } = RACE.at(R.t);
+  for (const x of rows) { const m = riders.find((y) => y.uid === x.uid); x.spd = m ? Math.round(stateAt(m, R.t).kmh || 0) : null; }
+  tower.render({ rows, best, n: data.race.marks.length - 1, mode: data.race.mode, live: R.t >= RACE.start, sel: R.away ? null : R.follow, flash });
+}
+// 播放鍵旁的小字：競速顯示比賽時間（計時賽從第一個人過起點線算），其他行程顯示出發後多久
+const elapsedText = () => (!RACE ? `+${dur(R.t - t0)}` : R.t < RACE.start ? `${fmtClock(RACE.start - R.t, 0)} 後開始` : `比賽 ${fmtClock(Math.min(R.t, RACE.end) - RACE.start, 0)}`);
+
 /* ---------- 鏡頭 ---------- */
 // 手勢規則（docs/地圖手勢規則.md）：拖曳＝暫離（按鈕／列變外框，點了回去；回放不自動回去）；
 // 縮放、傾斜繼續跟拍；旋轉繼續跟拍但不再車頭朝上（像 Apple 地圖「跟隨＋方向」被轉了就變「跟隨」）；全隊模式下縮放也算暫離
@@ -200,9 +232,13 @@ function pick(uid) {
   else setFollow(uid, { keepZoom: R.follow === uid });
 }
 // 地圖留白：避開左側欄、下方時間軸、右上工具列
-const padRaw = () => (innerWidth <= 760
-  ? { top: 80, bottom: innerHeight - $('#panel').getBoundingClientRect().top + 80, left: 30, right: 64 }
-  : { top: 80, bottom: 100, left: $('#panel').offsetWidth + 50, right: 90 });
+// 排名塔沒被拖走時也讓開它（畫面太窄就不讓，不然地圖只剩一條）
+function padRaw() {
+  const t = RACE && !tower.moved ? $('#tower').getBoundingClientRect().right : 0;
+  if (innerWidth <= 760) return { top: 80, bottom: innerHeight - $('#panel').getBoundingClientRect().top + 80, left: t ? 110 : 30, right: 64 };
+  const left = $('#panel').offsetWidth + 50, past = t + 24;
+  return { top: 80, bottom: 100, left: past > left && innerWidth - past - 90 > 320 ? past : left, right: 90 };
+}
 PADS = smoothPad(padRaw);
 const pad = () => PADS.get(); // 抽屜／側欄開合後鏡頭慢慢滑到新位置
 addEventListener('resize', () => PADS.refresh());
@@ -281,6 +317,7 @@ $('#bAll').onclick = () => setFollow('all');
 // 全隊狀態的每一列就是選人：點了鏡頭跟拍那個人，摘要／曲線也換成他
 function renderRiders() {
   renderTeam();
+  renderTower();
   renderFol();
   markFocus(riders.map((m) => [m.uid, m.el]), R.follow === 'all' ? null : R.follow, R.away);
 }
@@ -438,6 +475,7 @@ drawScrub = () => {
   g.clearRect(0, 0, w, h);
   const top = 24, base = h - 3;
   g.fillStyle = 'rgba(128,128,140,.18)'; g.fillRect(0, base, w, 3);
+  if (RACE) { const x = (t) => (w * (t - t0)) / Math.max(1, t1 - t0); g.fillStyle = '#e10600'; g.fillRect(x(RACE.start), base, Math.max(3, x(RACE.end) - x(RACE.start)), 3); }  // 紅色＝比賽那一段
   const m = riders.find((x) => x.uid === R.sel) || riders[0], s = ALT[m.uid] || [];
   const vals = s.map(([, v]) => v).filter((v) => v != null);
   if (!vals.length) return;
@@ -529,7 +567,7 @@ function renderFol() {
   $('#legT').textContent = R.away ? '鏡頭：自由（點一下回去）' : m ? `鏡頭：${m.nickname}` : '鏡頭：全隊';
 }
 function syncPlay() { $('#play').innerHTML = R.playing ? PAUSE : PLAY; $('#play').setAttribute('aria-label', R.playing ? '暫停' : '播放'); }
-$('#play').onclick = () => { if (R.t >= t1) R.t = t0; R.playing = !R.playing; syncPlay(); };
+$('#play').onclick = () => { if (R.t >= t1) R.t = HOME; R.playing = !R.playing; syncPlay(); };
 $('#colorBy').onclick = (e) => {
   const b = e.target.closest('button'); if (!b) return;
   R.color = b.dataset.c;
@@ -566,9 +604,10 @@ function update(force) {
     knob();
     $('#scrub').setAttribute('aria-valuetext', `${clock(R.t)}，出發後 ${dur(R.t - t0)}`);
     $('#clock').textContent = clock(R.t);
-    $('#elapsed').textContent = '+' + dur(R.t - t0);
+    $('#elapsed').textContent = elapsedText();
     renderNow();
     renderTeam();
+    renderTower(!force);
     drawCharts();
   }
 }
