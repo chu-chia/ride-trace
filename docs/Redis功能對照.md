@@ -37,7 +37,7 @@
 | Sorted Set：排名塔 | `race:{tid}:rank`，`ZREVRANGE` 直接是名次；SQL 每秒 N 個人更新、每次都要重新排序 |
 | Sorted Set：與前車差幾秒 | `race:{tid}:pass:{uid}` 以里程當分數、時間當成員，`ZRANGEBYSCORE` 查「前車幾點經過我現在的位置」，相減就是差幾秒 |
 | Sorted Set：完賽 | `race:{tid}:finish`，`ZADD NX` 每人只記一次，`ZRANK` 就是名次 |
-| Stream | `race:{tid}:splits` 每次越線一筆 |
+| Stream | `race:{tid}:splits` 每次越線一筆；回放用 `XRANGE` 一次讀出整場，配上 `race:{tid}:pass:{uid}` 的里程對時間曲線，就能算出任何一刻的名次。SQL 要另外存每秒的名次，或對每個時間點重跑一次查詢 |
 | String | `race:{tid}:go` 燈滅的伺服器時間；每支手機先對時，再各自倒數到同一刻 |
 | Set | `race:{tid}:dnf` 退出比賽的人 |
 
