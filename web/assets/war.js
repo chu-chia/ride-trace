@@ -6,6 +6,7 @@ import { cameraGestures, resumeMs } from '/assets/gestures.js';
 import { liveSocket } from '/assets/livesock.js';
 import { trailChangeDetector } from '/assets/trail-change.js';
 import { clamp, numeric, arrivedAt, riderStatus, isOff, routeKm, recentSpeed, routeGeo as routeGeoOf, trailsGeo as trailsGeoOf, addRouteLayers, fetchConditions, routeProfile } from '/assets/war-core.js';
+import { raceEv } from '/assets/race-core.js';
 
 const tid = new URLSearchParams(location.search).get('id');
 await tripGate(tid);  // 錯誤 id／非成員／被移出／沒登入：錯誤畫面或登入頁（UX-02）
@@ -212,6 +213,7 @@ const EV = {
   lost: '#ff453a', back: '#30d158', start: '#ff8a3d', end: '#8e8e93', stop: '#8e8e93', join: '#64d2ff', kick: '#ffd60a',
   behind: '#ffd60a', ahead: '#ffd60a', regroup: '#30d158', arrive: '#30d158', allin: '#30d158', speedcam: '#ffd60a', roadevent: '#ff9f0a', weather: '#64d2ff', chat: '#64d2ff',
   msg: '#64d2ff', mark: '#ffd60a', sos: '#ff453a', sos_off: '#30d158', route: '#ff8a3d', offroute: '#ffd60a', onroute: '#30d158', reroute: '#64d2ff', town: '#ff8a3d', stuck: '#ffd60a', moving: '#30d158',
+  ...raceEv(1),
 };
 
 /* ---------- 標記與軌跡 ---------- */

@@ -1,0 +1,119 @@
+/* 競速模式：F1 轉播計時風格（黑底、白字、等寬數字、紅色重點、紫綠黃分段）。
+   前半段是共用元件（race-hud.js 的騎士畫面、race.html 都用），名稱都是 r- 開頭；後半段是疊在導航模式上的騎士畫面（rh-） */
+:root{
+  --r-bg:#0e0e14; --r-panel:rgba(16,16,24,.9); --r-solid:#121219; --r-row:#1c1c27; --r-btn:#2a2a36; --r-line:rgba(255,255,255,.08);
+  --r-fg:#fff; --r-mute:#a4a4b4; --r-dim:#5d5d6e;
+  --r-red:#e10600; --r-purple:#c04be8; --r-green:#00d26a; --r-yellow:#ffd400;
+  --r-font:"SF Pro Display",-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
+}
+.r-title{font:800 italic 14px/1.2 var(--r-font);letter-spacing:.02em}
+/* 分段色塊：紫＝全場最快、綠＝比平均快、黃＝比平均慢、斜線＝沒有沿路線通過（補記） */
+.r-sec{display:inline-block;width:22px;height:6px;border-radius:1px;background:var(--r-dim)}
+.r-sec.p{background:var(--r-purple)}.r-sec.g{background:var(--r-green)}.r-sec.y{background:var(--r-yellow)}
+.r-sec.c{background:repeating-linear-gradient(120deg,#888 0 3px,transparent 3px 6px)}
+.t-p{color:var(--r-purple)!important;font-weight:800}.t-g{color:var(--r-green)!important}.t-y{color:var(--r-yellow)!important}.t-c{color:var(--r-mute)!important}
+/* 排名塔 */
+.r-tower{background:rgba(14,14,20,.62);color:var(--r-fg);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-radius:8px;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.r-tower.dragging{box-shadow:0 0 0 2px rgba(255,255,255,.6),0 12px 40px rgba(0,0,0,.6)}
+.r-row{display:grid;align-items:center;border-bottom:1px solid var(--r-line);color:var(--r-fg);font-family:var(--r-font);transition:transform .45s cubic-bezier(.2,.8,.2,1),background .3s}
+.r-row .pos{height:100%;display:grid;place-items:center;font-weight:800;background:rgba(255,255,255,.08)}
+.r-row .bar{width:4px;height:60%;background:var(--c);border-radius:1px}
+.r-row .nm{font-weight:800;font-style:italic;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;text-align:left}
+.r-row .gap{text-align:right;font-weight:600;white-space:nowrap}
+.r-row .spd{text-align:right;color:var(--r-mute)}
+.r-row.me{background:rgba(255,255,255,.14)}
+.r-row.me .pos{background:#fff;color:#000}
+.r-row.up{background:rgba(0,210,106,.3)}
+.r-row.dnf{opacity:.5}
+.r-row.sel{box-shadow:inset 3px 0 0 #fff}
+.r-badge{display:inline-block;padding:1px 4px;font:800 10px/1.3 var(--r-font);border-radius:2px;vertical-align:middle;background:#444;color:#ddd}
+.r-badge.pen{background:var(--r-yellow);color:#000}.r-badge.fin{background:#fff;color:#000}
+/* 五顆起跑燈 */
+.r-lights{display:flex;gap:8px;padding:12px;background:#111;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+.r-lights i{width:clamp(34px,11vw,46px);aspect-ratio:1;border-radius:50%;background:#2a0000;box-shadow:inset 0 0 6px #000}
+.r-lights i.on{background:#ff1a0d;box-shadow:0 0 18px #ff1a0d,inset 0 0 6px rgba(0,0,0,.4)}
+/* 賽道進度條 */
+.r-strip{position:relative;height:16px}
+.r-strip .rail,.r-strip .done{position:absolute;left:0;top:6px;height:4px;border-radius:2px;background:#3a3a46}
+.r-strip .rail{right:0}.r-strip .done{background:var(--r-red)}
+.r-strip .tick{position:absolute;top:2px;width:2px;height:12px;margin-left:-1px;background:#999}
+.r-strip .tick.f{width:4px;margin-left:-4px;background:repeating-linear-gradient(#000 0 3px,#fff 3px 6px)}
+.r-strip .dot{position:absolute;top:3px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--c);border:1px solid #000;transition:left 1s linear}
+.r-strip .dot.me{top:1px;width:14px;height:14px;margin-left:-7px;border:2px solid #fff;z-index:2}
+.r-strip .dot.out{opacity:.35}
+/* 地圖上的起點線、計時點、終點線 */
+.r-mark{pointer-events:none}
+.r-far .r-mark.mid{visibility:hidden}
+.r-mark span{display:block;padding:3px 7px;font:800 italic 11px/1 var(--r-font);letter-spacing:.04em;border-radius:3px;background:#15151e;color:#fff;border:1px solid rgba(255,255,255,.4);box-shadow:0 2px 8px rgba(0,0,0,.5);white-space:nowrap}
+.r-mark.start span{background:var(--r-red);border-color:var(--r-red)}
+.r-mark.finish span{background:#fff;color:#000;border-color:#000}
+
+/* ── 騎士畫面：疊在導航模式上（race-hud.js） ── */
+.rh-top,.rh-mini,.rh-lights,.rh-fin{display:none}
+body.nav.racing .rh-top.on,body.nav.racing .rh-mini.on{display:block}
+body.nav.racing .rh-lights.on,body.nav.racing .rh-fin.on{display:grid}
+/* 比賽中轉彎卡縮成一行，上面留給名次和計時 */
+body.nav.racing .turn-main{padding:7px 12px;gap:10px;border-radius:12px}
+body.nav.racing .turn-ico{min-width:0;flex-direction:row;gap:8px}
+body.nav.racing .turn-ico svg{width:28px;height:28px}
+body.nav.racing .turn-dist,body.nav.racing .tcard.near .turn-dist{font-size:18px}
+body.nav.racing .turn-verb,body.nav.racing .turn-then{display:none}
+body.nav.racing .tcard.off .turn-verb,body.nav.racing .tcard.arrived .turn-verb{display:block;font-size:13px}
+body.nav.racing .tcard.has-then .turn-main{border-radius:12px}
+body.nav.racing .turn-road{font-size:17px;-webkit-line-clamp:1}
+.rh-top{position:fixed;left:max(8px,var(--sai-l,env(safe-area-inset-left,0px)));right:max(8px,var(--sai-r,env(safe-area-inset-right,0px)));max-width:440px;z-index:11;padding:8px 10px;border-radius:12px;background:var(--r-panel);color:var(--r-fg);font-family:var(--r-font);box-shadow:var(--nv-shadow)}
+.rh-r1{display:flex;align-items:center;gap:10px}
+.rh-pos{display:flex;align-items:baseline;background:#fff;color:#000;padding:4px 9px 2px;border-radius:4px;transform:skewX(-8deg);flex:none}
+.rh-pos b{font:900 italic 32px/1 var(--r-font);transform:skewX(8deg)}
+.rh-pos small{font:800 13px/1 var(--r-font);color:#555;transform:skewX(8deg)}
+.rh-time{flex:1;min-width:0}
+.rh-time label{display:block;font-size:12px;line-height:1.2;color:var(--r-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rh-time b{font-size:26px;line-height:1.15;font-weight:800}
+.rh-secs{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,auto);gap:3px 8px;font-size:11px;line-height:1;color:var(--r-mute);flex:none}
+.rh-secs div{display:flex;align-items:center;gap:4px}
+.rh-r2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:7px}
+.rh-c{background:rgba(255,255,255,.07);border-radius:6px;padding:4px 8px;border-left:4px solid var(--c,#555);display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;min-height:34px}
+.rh-c.solo{grid-column:1/-1}
+.rh-c span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:700}
+.rh-c.wrap span{white-space:normal;line-height:1.35}
+.rh-c small{display:block;font-size:11px;font-weight:500;color:var(--r-mute)}
+.rh-c b{font-size:21px;line-height:1;font-weight:800;flex:none}
+.rh-c a,.rh-c button{font-family:inherit;flex:none;min-height:36px;padding:0 14px!important;border-radius:8px;background:var(--r-red)!important;color:#fff!important;font:800 14px/36px var(--r-font)!important;text-decoration:none;border:0;cursor:pointer}
+.rh-top .r-strip{margin-top:6px}
+.rh-mini{position:fixed;z-index:9;width:158px;touch-action:none}
+.rh-mini .r-row{width:100%;height:27px;grid-template-columns:24px 4px minmax(0,1fr) auto;gap:6px;padding:0 8px 0 0!important;border:0;border-bottom:1px solid var(--r-line);background:none;font-size:12.5px;cursor:pointer}
+.rh-mini .r-row.me{background:rgba(255,255,255,.14)}
+.rh-mini .r-row.cutline{border-top:2px dashed rgba(255,255,255,.35)}
+.rh-grip{display:flex;justify-content:center;padding:5px 0 4px}
+.rh-grip i{width:28px;height:4px;border-radius:2px;background:rgba(255,255,255,.4)}
+/* 提示卡排在小排名塔下面，不要一直蓋住名次 */
+@media (orientation:portrait){body.nav.racing .toasts{top:calc(var(--nv-top,120px) + 142px)}}
+/* 起跑燈：放在畫面中間但不擋手指，地圖照樣能拖 */
+.rh-lights{position:fixed;left:50%;top:54%;transform:translate(-50%,-50%);z-index:14;pointer-events:none;justify-items:center;gap:10px}
+.rh-lights p{margin:0;padding:5px 14px;border-radius:999px;background:rgba(0,0,0,.75);color:#fff;font:800 italic 17px/1.4 var(--r-font)}
+.rh-fin{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:20;width:min(320px,calc(100vw - 32px));justify-items:center;gap:4px;padding:22px;border-radius:18px;background:var(--r-solid);color:#fff;text-align:center;font-family:var(--r-font);box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.rh-fin .big{font:900 italic 60px/1 var(--r-font)}
+.rh-fin .tm{font-size:26px;font-weight:800}
+.rh-fin p{margin:0;color:var(--r-mute);font-size:14px;line-height:1.5}
+.rh-fin .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;margin-top:14px}
+.rh-fin .acts>*{min-height:46px;border-radius:10px;border:0;display:grid;place-items:center;background:var(--r-btn);color:#fff;font:700 15px/1.2 var(--r-font);text-decoration:none;cursor:pointer}
+.rh-fin .acts .pri{background:var(--r-red)}
+/* 手機橫向：左欄很窄很矮，進度條收起來 */
+@media (orientation:landscape) and (max-height:520px){
+  .rh-top{left:max(8px,var(--sai-l,env(safe-area-inset-left,0px)));right:auto;width:var(--pw,300px);padding:6px 8px}
+  .rh-top .r-strip{display:none}
+  .rh-pos b{font-size:26px}.rh-time b{font-size:21px}
+  .rh-lights{top:64%;left:67%}
+}
+@media (orientation:landscape) and (min-width:900px) and (min-height:521px){.rh-top{left:16px;right:auto;width:var(--pw,440px)}}
+@media (prefers-reduced-motion:reduce){.r-row,.r-strip .dot{transition:none}}
+
+/* ── 行程頁：競速卡片 ── */
+.raceCard{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;background:var(--surface-2);margin-bottom:10px}
+.raceCard .fl{width:8px;align-self:stretch;border-radius:3px;background:repeating-conic-gradient(var(--fg) 0 25%,transparent 0 50%) 0 0/8px 8px;flex:none}
+.raceCard div{flex:1;min-width:0}
+.raceCard b{display:block;font-size:15px}.raceCard small{color:var(--muted);font-size:12.5px;line-height:1.4;display:block}
+.raceCard .btn{flex:none;text-decoration:none}
+.rh-acts{grid-template-columns:1fr 1fr}
+.rh-acts a{color:inherit;text-decoration:none}
+.rh-acts a{font-size:16px}

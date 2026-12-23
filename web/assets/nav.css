@@ -103,7 +103,6 @@ body.nav.nv-open .nv-fabs,body.nav.nv-open .nv-speed,body.nav.nv-open .nv-recent
 .nv-sec-t{font-size:13px;color:var(--nv-ink-2);margin:6px 2px 8px;font-weight:600}
 .nv-mate{display:flex;align-items:center;gap:12px;padding:9px 4px!important;min-height:48px;width:100%;text-align:left}
 .nv-mate+.nv-mate{border-top:1px solid color-mix(in srgb,var(--nv-ink-2) 20%,transparent)}
-.nv-av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:15px;flex:none}
 .nv-mate .nm{font-weight:600}.nv-mate .st{font-size:13px;color:var(--nv-ink-2)}
 .nv-mate .gap{margin-left:auto;text-align:right;font-weight:600;font-size:15px;flex:none}
 .nv-mate .gap small{display:block;font-weight:400;font-size:12px;color:var(--nv-ink-2)}
@@ -116,16 +115,10 @@ body.nav.nv-open .nv-fabs,body.nav.nv-open .nv-speed,body.nav.nv-open .nv-recent
 .nv-puck{width:44px;height:44px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.45))}
 .nv-dest{width:34px;height:44px}
 .av-sos{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--sos);animation:nvpulse 1s infinite}
-.av-lost{background:#80868b!important;opacity:.75}
 @keyframes nvpulse{50%{box-shadow:0 0 0 3px #fff,0 0 0 12px rgba(215,0,21,0)}}
 
 /* ── A｜地圖為主：畫面外的隊友貼在邊緣，小箭頭指向他的方向 ── */
-.nv-edges{position:fixed;inset:0;pointer-events:none;z-index:10}
 body.nav.nv-open .nv-edges{display:none}
-.nv-edge{position:absolute;left:0;top:0;width:34px;height:34px;display:grid;place-items:center;pointer-events:auto}
-.nv-edge .nv-av{width:28px;height:28px;font-size:12px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
-.nv-edge svg{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px;color:#fff;filter:drop-shadow(0 0 2px #000)}
-.nv-edge.sos svg{color:#ff5b4f}
 
 /* 導航時把通知 toast 移到轉彎卡下面 */
 body.nav .toast{top:var(--nv-top,140px)!important}
@@ -181,8 +174,6 @@ body.nav .rider.nv-nearme{opacity:.35;transform-origin:center}
 body.nav .rider.nv-nearme .dot{transform:scale(.7)}
 body.nav .rider.nv-merged{display:none}
 body.nav .rider .dot[data-more]:not([data-more=""])::after{content:attr(data-more);position:absolute;top:-8px;right:-12px;min-width:20px;height:18px;padding:0 4px;border-radius:9px;background:#1a73e8;color:#fff;font-size:11px;font-weight:800;line-height:18px;text-align:center;border:1.5px solid #fff}
-.nv-edge .nv-av{position:relative}
-.nv-edge .nv-av[data-more]:not([data-more=""])::after{content:attr(data-more);position:absolute;top:-8px;right:-12px;min-width:20px;height:18px;padding:0 4px;border-radius:9px;background:#1a73e8;color:#fff;font-size:11px;font-weight:800;line-height:18px;text-align:center;border:1.5px solid #fff}
 .nv-focus{position:fixed;left:50%;transform:translateX(-50%);z-index:12;background:var(--nv-sheet);color:var(--nv-ink);box-shadow:var(--nv-shadow);border-radius:999px;padding:5px 5px 5px 5px;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;white-space:nowrap}
 .nv-focus .nv-av{width:28px;height:28px;font-size:12px}.nv-focus>span{overflow:hidden;text-overflow:ellipsis}
 .nv-focus button{width:30px;height:30px;border-radius:50%;background:var(--nv-sheet-2)!important}

@@ -288,6 +288,8 @@ const ICONS = {
   edit: SVG('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
   reset: SVG('<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/>'),
   share: SVG('<path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>'),
+  tilt: SVG('<path d="M7 6h10l4 12H3z"/><path d="M5.2 12h13.6M12 6v12"/>'),
+  flag: SVG('<path d="M5 21V4M5 4h13l-2.5 4 2.5 4H5"/>'),
 };
 // 有 data-icon 的元素自動補上圖示；工具列按鈕的文字包成 <span>，之後用 setLabel() 改字不會洗掉圖示
 function decorate(root = document) {

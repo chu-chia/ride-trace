@@ -16,7 +16,9 @@
 <link rel="stylesheet" href="/vendor/maplibre-gl-5.24.0/maplibre-gl.css">
 <link rel="stylesheet" href="/assets/app.css">
 <link rel="stylesheet" href="/assets/trip-extra.css">
+<link rel="stylesheet" href="/assets/edges.css">
 <link rel="stylesheet" href="/assets/nav.css">
+<link rel="stylesheet" href="/assets/race.css">
 <style>
   body{overflow:hidden}
   .banner{margin:0 var(--sp-4) var(--sp-3);padding:12px 14px;border-radius:14px;background:color-mix(in srgb,var(--accent) 12%,transparent);font-size:13.5px;display:flex;flex-direction:column;gap:10px}
@@ -277,6 +279,7 @@
     <section class="moreSection" data-more="war" hidden><div class="card setCard"><div class="eyebrow">戰情室</div><div class="small muted">給在家或在車上看的人用：電腦、平板大螢幕看全隊位置、進度、沿途天氣與路況。會另開一個分頁。</div><a class="btn primary block" id="warLink" target="_blank" rel="noopener">開啟戰情室</a></div></section>
     <div class="sec-t">其他畫面</div>
     <div class="olist">
+      <a id="raceLink"><span class="oi" data-icon="flag"></span><span><b>競速</b><span class="s">設起點線、終點線，計時排名</span></span><span class="chev" aria-hidden="true">›</span></a>
       <a id="warLink2" target="_blank" rel="noopener"><span class="oi" data-icon="screen"></span><span><b>戰情室</b><span class="s">電腦大螢幕看全隊</span></span><span class="chev" aria-hidden="true">›</span></a>
       <a id="bReplay"><span class="oi" data-icon="replay"></span><span><b>回放</b><span class="s">騎到一半也能看剛剛的軌跡</span></span><span class="chev" aria-hidden="true">›</span></a>
     </div>
@@ -311,5 +314,6 @@
 <script type="module" src="/assets/trip.js"></script>
 <script type="module" src="/assets/trip-extra.js"></script>
 <script type="module" src="/assets/nav.js"></script>
+<script type="module" src="/assets/race-hud.js"></script>
 </body>
 </html>

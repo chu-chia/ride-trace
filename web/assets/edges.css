@@ -1,0 +1,12 @@
+/* 畫面外的人貼在邊緣的頭像圓圈（edges.js）：導航模式、競速戰情室共用 */
+.nv-edges{position:fixed;inset:0;pointer-events:none;z-index:10}
+.nv-edge{position:absolute;left:0;top:0;width:34px;height:34px;display:grid;place-items:center;pointer-events:auto;font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+.nv-av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:15px;flex:none}
+.nv-edge .nv-av{position:relative;width:28px;height:28px;font-size:12px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.nv-edge svg{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px;color:#fff;filter:drop-shadow(0 0 2px #000)}
+.nv-edge.sos svg{color:#ff5b4f}
+/* 名次（競速才有） */
+.nv-edge em{position:absolute;right:-7px;bottom:-5px;min-width:17px;height:15px;padding:0 3px;border-radius:4px;background:#fff;color:#000;font:800 10px/15px system-ui,sans-serif;text-align:center}
+.nv-edge.tag-l em{right:auto;left:-7px}
+.nv-edge em:empty{display:none}
+.av-lost{background:#80868b!important;opacity:.75}

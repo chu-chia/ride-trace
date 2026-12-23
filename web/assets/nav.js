@@ -3,6 +3,8 @@
 // 資料：window.qijiState（成員、位置）、window.qijiExtra（全隊路線 route、個人路線 nav、進度 prog、SOS）。
 // /nav?id=… 或「開始導航」進來；?preview=1＝從規劃頁預覽，沿路線模擬騎一遍（不回報位置）。
 import { api, $, esc, initialOf, sheetDrag, clock, dur, swipeAway, goBackOr, fmtGap } from '/assets/common.js';
+import { hav, brg, pathOf } from '/assets/path.js';
+import { edgeBadges, visibleRects } from '/assets/edges.js';
 
 const Q = new URLSearchParams(location.search);
 const tid = Q.get('id');
@@ -17,36 +19,6 @@ const S = window.qijiState, X = window.qijiExtra, M = window.qijiM, map = M.map;
 const pref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const NAV_PITCH = +pref('qiji:nav:pitch', '60');  // 預設照原型 60°
 const SHOW_LIMIT = pref('qiji:nav:limit', '1') === '1';
-
-/* ───── 幾何 ───── */
-const toRad = (d) => (d * Math.PI) / 180, toDeg = (r) => (r * 180) / Math.PI;
-const hav = (a, b) => { const dLat = toRad(b[1] - a[1]), dLon = toRad(b[0] - a[0]); const s = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a[1])) * Math.cos(toRad(b[1])) * Math.sin(dLon / 2) ** 2; return 6371000 * 2 * Math.asin(Math.sqrt(s)); };
-const brg = (a, b) => { const y = Math.sin(toRad(b[0] - a[0])) * Math.cos(toRad(b[1])); const x = Math.cos(toRad(a[1])) * Math.sin(toRad(b[1])) - Math.sin(toRad(a[1])) * Math.cos(toRad(b[1])) * Math.cos(toRad(b[0] - a[0])); return (toDeg(Math.atan2(y, x)) + 360) % 360; };
-// 折線工具：沿線位置、投影（跟後端 worker 同一種算法：先在上次的附近找）
-const PATHS = new WeakMap();
-function pathOf(r) {
-  let p = PATHS.get(r); if (p) return p;
-  const sh = r.coords, c = [0];
-  for (let i = 1; i < sh.length; i++) c.push(c[i - 1] + hav(sh[i - 1], sh[i]));
-  const total = c[c.length - 1];
-  const sg = (x) => { let lo = 0, hi = c.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c[m] <= x) lo = m; else hi = m; } return lo; };
-  const at = (x) => { x = Math.max(0, Math.min(total, x)); const i = sg(x), j = Math.min(i + 1, sh.length - 1), L = c[j] - c[i] || 1, t = (x - c[i]) / L; return [sh[i][0] + (sh[j][0] - sh[i][0]) * t, sh[i][1] + (sh[j][1] - sh[i][1]) * t]; };
-  const project = (pt, hint) => {
-    const kx = 111320 * Math.cos(toRad(pt[1])), ky = 110540;
-    const scan = (lo, hi) => { let b = [Infinity, 0, 0]; for (let i = Math.max(0, lo); i < Math.min(sh.length - 1, hi); i++) {
-      const ax = (sh[i][0] - pt[0]) * kx, ay = (sh[i][1] - pt[1]) * ky, dx = (sh[i + 1][0] - pt[0]) * kx - ax, dy = (sh[i + 1][1] - pt[1]) * ky - ay;
-      const L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0, px = ax + t * dx, py = ay + t * dy, d = px * px + py * py;
-      if (d < b[0]) b = [d, i, t]; } return b; };
-    let b = hint != null ? scan(hint - 60, hint + 160) : [Infinity, 0, 0];
-    if (b[0] > 300 * 300) b = scan(0, sh.length);
-    return { s: c[b[1]] + (c[b[1] + 1] - c[b[1]]) * b[2], off: Math.sqrt(b[0]), i: b[1] };
-  };
-  // 後端的 km 是用完整形狀算的、這裡的座標有抽稀：用比例換算，轉彎位置才對得上
-  const scale = r.cum_km?.length ? total / Math.max(1, r.cum_km.at(-1) * 1000) : 1;
-  p = { route: r, shape: sh, cum: c, total, at, project, scale };
-  PATHS.set(r, p);
-  return p;
-}
 
 /* ───── 文字與圖示（照原型） ───── */
 const VERB = { 1: '出發', 2: '出發', 3: '出發', 4: '抵達', 5: '抵達', 6: '抵達', 8: '直行', 9: '靠右', 10: '右轉', 11: '急右轉', 12: '迴轉', 13: '迴轉', 14: '急左轉', 15: '左轉', 16: '靠左', 17: '靠右', 18: '靠左', 19: '靠右', 20: '靠左', 23: '靠右', 24: '靠左', 26: '進入圓環', 27: '離開圓環' };
@@ -374,52 +346,18 @@ document.addEventListener('click', (e) => {
   e.stopPropagation(); e.preventDefault(); focusMate(m.u.uid);
 }, true);
 
-/* A｜畫面外的隊友：貼在畫面邊緣，小箭頭指向他的方向 */
-const edgeEls = new Map();
+/* A｜畫面外的隊友：貼在畫面邊緣，小箭頭指向他的方向（edges.js，競速畫面也用同一份） */
+const badges = edgeBadges($('#nvEdges'), { onPick: focusMate });
+const EDGE_AVOID = ['#nvSpeed', '#nvFabs', '#nvRecenter', '.tools', '#rhMini'];
 function edges() {
-  const land = isLand(), XL = land ? panelR() : 8, XR = innerWidth - (land ? 62 : 8);
-  const top = land ? 8 : st.safeTop, bot = land ? innerHeight - 8 : $('#nvSheet').getBoundingClientRect().top - 12;
-  const fm = st.focus && S.members.get(st.focus), mePos = fm?.pos || st.pos; if (!mePos) return;
-  const mp = map.project(mePos), camB = map.getBearing(), placed = [], sos = sosSet(), seen = new Set();
-  const blocks = ['#nvSpeed', '#nvFabs', '#nvRecenter', '.tools'].map((q) => document.querySelector(q)).filter((el) => el && !el.classList.contains('nv-hidden') && getComputedStyle(el).display !== 'none' && getComputedStyle(el).opacity !== '0').map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
-  for (const m of others()) {
-    const uid = m.u.uid;
-    if (uid === st.focus) continue;  // 正在跟隨的人就在畫面中間
-    seen.add(uid);
-    const p = map.project(m.pos), rel = ((brg(mePos, m.pos) - camB + 540) % 360) - 180;
-    const close = hav(mePos, m.pos) < 120;
-    const inside = p.x > XL + 12 && p.x < XR - 12 && p.y > top + 40 && p.y < bot && (Math.abs(rel) < 100 || close || map.getPitch() < 20); // 平面（總覽）時沒有「背後看不到」的問題
-    let el = edgeEls.get(uid);
-    if (inside) { if (el) el.style.display = 'none'; continue; }
-    if (!el) {
-      el = document.createElement('button'); el.type = 'button'; el.className = 'nv-edge';
-      el.innerHTML = `${avHtml(m)}<svg viewBox="0 0 16 16"><path d="M8 1l6 13-6-3.5L2 14z" fill="currentColor"/></svg>`;
-      el.setAttribute('aria-label', `${m.u.nickname}，在畫面外，點一下看他在哪`);
-      el.onclick = () => focusMate(uid);
-      $('#nvEdges').append(el); edgeEls.set(uid, el);
-    }
-    el.style.display = '';
-    const s = mateState(m, sos);
-    el.classList.toggle('sos', s === 'sos');
-    el.querySelector('.nv-av').className = `nv-av ${s === 'sos' ? 'av-sos' : s === 'lost' ? 'av-lost' : ''}`;
-    const w = 46, h = 46, dx = Math.sin(toRad(rel)), dy = -Math.cos(toRad(rel));
-    const x0 = Math.max(XL + w / 2, Math.min(XR - w / 2, mp.x)), y0 = Math.max(top + h / 2, Math.min(bot - h / 2, mp.y));
-    const tx = dx > 1e-3 ? (XR - w / 2 - x0) / dx : dx < -1e-3 ? (XL + w / 2 - x0) / dx : Infinity;
-    const ty = dy > 1e-3 ? (bot - h / 2 - y0) / dy : dy < -1e-3 ? (top + h / 2 - y0) / dy : Infinity;
-    const t = Math.max(0, Math.min(tx, ty));
-    let x = x0 + dx * t, y = y0 + dy * t;
-    // 避開畫面上的按鈕（速度圈、右側浮鈕、返回目前位置、右上工具列）：疊到就往上推到它上面（工具列就推到下面）
-    for (let k = 0; k < 4; k++) {
-      const hit = blocks.find((r) => x + w / 2 > r.left - 4 && x - w / 2 < r.right + 4 && y + h / 2 > r.top - 4 && y - h / 2 < r.bottom + 4);
-      if (!hit) break;
-      y = hit.top < (top + bot) / 2 && hit.bottom < innerHeight / 2 ? hit.bottom + h / 2 + 6 : hit.top - h / 2 - 6;
-    }
-    // 跟別的邊緣頭像疊到就直接疊上去（不排開、不合併）
-    placed.push({ x, y, w });
-    el.style.transform = `translate(${Math.round(x - 17)}px,${Math.round(y - 17)}px)`;
-    el.querySelector('svg').style.transform = `rotate(${Math.round(rel)}deg) translateY(-22px)`;
-  }
-  for (const [uid, el] of edgeEls) if (!seen.has(uid)) { el.remove(); edgeEls.delete(uid); }
+  const land = isLand(), sos = sosSet(), mePos = (st.focus && S.members.get(st.focus)?.pos) || st.pos;
+  if (!mePos) return;
+  badges.update({
+    map, origin: mePos, blocks: visibleRects(EDGE_AVOID),
+    area: { left: land ? panelR() : 8, right: innerWidth - (land ? 62 : 8), top: land ? 8 : st.safeTop, bottom: land ? innerHeight - 8 : $('#nvSheet').getBoundingClientRect().top - 12 },
+    // 正在跟隨的人就在畫面中間，不用畫
+    items: others().filter((m) => m.u.uid !== st.focus).map((m) => ({ uid: m.u.uid, name: m.u.nickname, color: m.u.color, pos: m.pos, state: mateState(m, sos), tag: window.qijiRace?.posOf(m.u.uid) || '' })),
+  });
 }
 
 /* ───── 主迴圈 ───── */
@@ -461,7 +399,7 @@ function frame(now) {
   if (st.pos) { puck.setLngLat(st.pos).setRotation(st.heading); if (!puck._map) puck.addTo(map); }
   // 鏡頭
   const ni = nextIdx(st.s), toTurn = ni < manS.length ? manS[ni] - st.s : Infinity;
-  let tz = 17.6 - (Math.max(0, st.v - 20) / 30) * 1.1;
+  let tz = Math.max(14.5, 17.6 - (Math.max(0, st.v - 20) / 30) * 1.1);  // 越快看越遠，但不會遠到看不出下一個路口
   if (toTurn < 160 && !st.focus) tz += 0.5;
   st.tzBase = tz; tz += st.zoomOff;  // 使用者自己捏過縮放：之後都照那個差距
   st.camZoom += (tz - st.camZoom) * Math.min(1, dt * 1.5);
@@ -599,7 +537,7 @@ function layout() {
     $('#nvRecenter').style.bottom = `${above + 16}px`;
   }
   const head = $('#nvTurn').classList.contains('nv-hidden') ? $('#nvFree') : $('#nvTurn');
-  const tb = head.getBoundingClientRect().bottom;
+  const tb = window.qijiRace?.place?.(head.getBoundingClientRect().bottom, land, panelR() + 2) ?? head.getBoundingClientRect().bottom;  // 競速的名次、計時排在轉彎卡下面
   if (land) $('#nvSheet').style.maxHeight = `${Math.max(120, innerHeight - tb - 18)}px`;
   $('#nvBanner').style.top = `${tb + 8}px`;
   $('#nvFocus').style.top = `${tb + 8 + ($('#nvBanner').classList.contains('nv-hidden') ? 0 : $('#nvBanner').offsetHeight + 8)}px`;
@@ -701,7 +639,7 @@ function exitNav() {
   document.body.classList.remove('nav', 'nv-open');
   setLayersVisible(false);
   puck.remove(); dest.remove(); clearArrow(); M.unfollow();
-  for (const el of edgeEls.values()) el.remove(); edgeEls.clear();
+  badges.clear();
   for (const m of S.members.values()) { m.el?.classList.remove('nv-nearme', 'nv-merged'); const d = m.el?.querySelector('.dot'); if (d) d.dataset.more = ''; }
   $('#nvBanner').classList.add('nv-hidden');
   try { speechSynthesis.cancel(); } catch { /* 略過 */ }
@@ -720,4 +658,4 @@ if (location.pathname === '/nav' || Q.get('nav') === '1') {
   const go = () => { if (PRE || X.route || Date.now() - t0 > 3000) enterNav(); else setTimeout(go, 150); };
   go();
 }
-window.qijiNav = { st, enterNav, exitNav }; // 除錯用
+window.qijiNav = { st, enterNav, exitNav, layout, say, focusMate }; // race-hud.js 用

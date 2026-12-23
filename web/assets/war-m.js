@@ -9,6 +9,7 @@ import { cameraGestures, resumeMs } from '/assets/gestures.js';
 import { liveSocket } from '/assets/livesock.js';
 import { trailChangeDetector } from '/assets/trail-change.js';
 import { clamp, numeric, arrivedAt, riderStatus, isOff, routeKm, recentSpeed, routeGeo as routeGeoOf, trailsGeo as trailsGeoOf, addRouteLayers, fetchConditions, routeProfile } from '/assets/war-core.js';
+import { raceEv } from '/assets/race-core.js';
 
 const tid = new URLSearchParams(location.search).get('id');
 await tripGate(tid);  // 錯誤 id／非成員／被移出／沒登入：錯誤畫面或登入頁（UX-02）
@@ -139,13 +140,15 @@ const EV = {
   lost: '#ff453a', back: '#30d158', start: '#30d158', end: '#8e8e93', stop: '#8e8e93', join: '#64d2ff', kick: '#ffd60a',
   behind: '#ffd60a', ahead: '#ffd60a', regroup: '#30d158', waypoint: '#c2410c', create: '#8e8e93', arrive: '#30d158', allin: '#30d158', speedcam: '#ffd60a', roadevent: '#ff9f0a', weather: '#0a84ff', chat: '#0a84ff',
   msg: '#0a84ff', mark: '#ffd60a', sos: '#d70015', sos_off: '#30d158', route: '#c2410c', offroute: '#ffd60a', onroute: '#30d158', reroute: '#64d2ff', town: '#c2410c', stuck: '#ffd60a', moving: '#30d158',
+  ...raceEv(1),
 };
 const EV_NAME = {
   lost: '失聯', back: '恢復', start: '出發', end: '結束', stop: '停車', join: '加入', kick: '移出', behind: '落隊', ahead: '超前', regroup: '歸隊', waypoint: '停靠點', create: '建立', arrive: '抵達', allin: '到齊',
   speedcam: '測速', roadevent: '路況', weather: '降雨', msg: '訊息', chat: '聊天', mark: '標記', sos: 'SOS', sos_off: '解除 SOS', route: '路線', offroute: '偏離路線', onroute: '回到路線',
   reroute: '重新規劃', town: '鄉鎮', stuck: '停滯', moving: '出發', role: '身分',
+  ...raceEv(0),
 };
-const GLYPH = { start: '▶', moving: '▶', end: '■', stop: '‖', lost: '!', back: '✓', join: '+', kick: '✕', behind: '!', ahead: '»', regroup: '✓', waypoint: '⚑', create: '+', arrive: '★', allin: '★', speedcam: '◉', roadevent: '!', weather: '雨', msg: '✉', chat: '✉', mark: '⚑', sos: 'S', sos_off: '✓', route: '↺', offroute: '!', onroute: '✓', reroute: '↺', town: '◎', stuck: '!' };
+const GLYPH = { start: '▶', moving: '▶', end: '■', stop: '‖', lost: '!', back: '✓', join: '+', kick: '✕', behind: '!', ahead: '»', regroup: '✓', waypoint: '⚑', create: '+', arrive: '★', allin: '★', speedcam: '◉', roadevent: '!', weather: '雨', msg: '✉', chat: '✉', mark: '⚑', sos: 'S', sos_off: '✓', route: '↺', offroute: '!', onroute: '✓', reroute: '↺', town: '◎', stuck: '!', ...raceEv(2) };
 const SRC = { web: '網頁', traccar: 'Traccar', sim: '模擬', 'sim-self': '模擬' };
 // 身分：viewer＝只看（不畫、不列），car＝後援車（畫成方塊、不算名次）
 const VIEWERS = new Map();

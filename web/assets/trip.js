@@ -4,6 +4,7 @@ import { cameraGestures, resumeMs } from '/assets/gestures.js';
 import { liveSocket } from '/assets/livesock.js';
 import { gpsQueue } from '/assets/gpsqueue.js';
 import { trailChangeDetector } from '/assets/trail-change.js';
+import { RACE_EVENTS } from '/assets/race-core.js';
 
 const tid = new URLSearchParams(location.search).get('id');
 // 打錯 id、不是成員、被移出、沒登入：先擋下來顯示錯誤畫面（或導去登入），不會卡在「載入中」一直重連（UX-02）
@@ -31,6 +32,7 @@ const EV = {
   onroute: ['回到路線', 'var(--ok)', '回', '#30a46c'], reroute: ['重新規劃', 'var(--accent)', '算', '#0a84ff'],
   stuck: ['異常久停', 'var(--warn)', '停', '#ff9f0a'], moving: ['恢復移動', 'var(--ok)', '動', '#30a46c'],
   town: ['點亮鄉鎮', 'var(--accent)', '亮', '#ff8a3d'],
+  ...Object.fromEntries(Object.entries(RACE_EVENTS).map(([k, [name, color, sign]]) => [k, [name, color, sign, color]])),
 };
 const fmtKm = (km) => (Math.abs(km) < 1 ? Math.round(Math.abs(km) * 1000) + ' m' : Math.abs(km).toFixed(1) + ' km');
 
@@ -424,6 +426,8 @@ function renderStage() {
     const meet = meetPoint();
     const startBtn = owner ? '<button class="btn main green" id="startBtn">開始行程</button>' : '';
     const waitBtn = `<button class="btn main wait" disabled>等 ${esc(ownerName)} 按開始…</button>`;
+    const rc = window.qijiRace?.cfg;   // 有設定競速才多一列
+    const raceItem = rc ? ci(true, '競速', `${rc.mode === 'race' ? '同時出發' : '計時賽'}・${(rc.marks.at(-1).km - rc.marks[0].km).toFixed(1)} 公里・${rc.marks.length - 1} 段`, owner ? '修改' : '看', 'cRace') : '';
     let html;
     if (st === 'prep') {
       // 準備：路線、隊友、集合點三件事；主按鈕永遠是「下一件該做的事」（照原型），都好了才是開始
@@ -436,6 +440,7 @@ function renderStage() {
         <div class="check">
           ${ci(!!sum, '規劃路線', routeTxt, owner ? (sum ? '修改' : '規劃 ›') : '看', 'cRoute')}
           ${ci(n > 1, '邀請隊友', invTxt, n > 1 ? '再邀' : '邀請 ›', 'cInvite')}
+          ${raceItem}
           ${ci(!!meet, '集合點', meet ? (meet.implicit ? `沒另外設，在起點「${esc(meet.name)}」集合` : esc(meet.name)) : '還沒設定（在地圖上點一下就能加）', meet ? (meet.implicit && owner ? '改 ›' : '看') : (owner ? '設定 ›' : '看'), 'cMeet')}
         </div>
         ${owner
@@ -459,6 +464,7 @@ function renderStage() {
           ${ci(on, '開啟我的位置回報', on ? (S.gps?.fixed ? '網頁 GPS 回報中・隊友看得到你' : '位置回報中・隊友看得到你') : gpsWaiting() ? gpsWaitTxt : '還沒開，隊友看不到你在哪', on ? '設定' : gpsWaiting() ? '' : '開啟 ›', 'cGps')}
           ${ci(meet ? here.length >= n : off === 0, meet ? `到集合點 ${here.length}／${n} 人` : `分享位置 ${sh}／${n} 人`, hereTxt, '看地圖', 'cHere')}
           ${ci(!!sum, '路線', routeTxt, owner ? (sum ? '修改' : '規劃 ›') : '看', 'cRoute')}
+          ${raceItem}
         </div>
         ${!on ? '<button class="btn main primary" id="todoBtn" data-go="cGps">開啟位置回報</button><p class="why">要先開，隊友和戰情室才看得到你。</p>'
           : owner ? `${startBtn}<p class="why">會通知全隊，大家的軌跡從這一刻開始記錄。還沒到的人也可以晚點跟上。</p>`
@@ -466,6 +472,7 @@ function renderStage() {
     }
     const acts = {
       cGps: gpsAction,
+      cRace: () => { location.href = `/race?id=${tid}`; },
       cInvite: () => selectMore('invite'),
       cRoute: () => { if (owner) location.href = `/plan?trip=${tid}`; else selectTab('route'); },
       cMeet: () => selectTab('wp'),
@@ -808,7 +815,8 @@ function handle(msg) {
       const meta = EV[msg.type];
       // 自己的事件用「你」（不要自己收到「三號阿華 落隊」）；自己按的 SOS／解除畫面上已經有回饋，不再跳一則
       const mine = String(msg.uid) === String(S.me);
-      if (meta && msg.type !== 'create' && !(mine && (msg.type === 'sos' || msg.type === 'sos_off'))) {
+      const notMine = msg.type === 'race_pass' && !mine && String(msg.over) !== String(S.me);   // 別人之間的超車只記在事件，不跳提示
+      if (meta && !notMine && msg.type !== 'create' && !(mine && (msg.type === 'sos' || msg.type === 'sos_off'))) {
         const who = mine ? '你' : S.members.get(msg.uid)?.u.nickname || S.trip?.people?.[msg.uid]?.nickname;
         toast(`${who ? who + (mine ? '' : ' ') : ''}${msg.text}`, { icon: meta[2], color: meta[3], sub: clock(+msg.ts) });
       }
@@ -897,7 +905,8 @@ async function onFix(p) {
   if (!S.gps.fixed) { S.gps.fixed = true; renderTeam(); }
   const c = p.coords, now = Date.now();
   const moving = c.speed == null || c.speed > 1.5;
-  if (now - S.gps.last < (moving ? 2500 : 30000)) return;   // 騎乘中 2.5 秒一點，停車時 30 秒一點
+  // 騎乘中 2.5 秒一點，停車時 30 秒一點；比賽中 1 秒一點（900 毫秒：定位本身約 1 秒一次，不要剛好漏掉）
+  if (now - S.gps.last < (window.qijiRace?.fast() ? 900 : moving ? 2500 : 30000)) return;
   S.gps.last = now;
   gpsAcc = c.accuracy;
   const q = ensureQueue();
@@ -919,7 +928,7 @@ function renderRideB() {
   $('#rideB').innerHTML = ns ? `下一站 <b>${esc(ns.name)}</b>・${fmtKm(ns.km)}${lag}` : `<b class="num">${$('#sOnline').textContent}</b> 人在線${lag}${$('#rideRoute').textContent}`;
 }
 addEventListener('qiji:next', renderRideB);
-addEventListener('qiji:wps', () => { if (S.trip?.status === 'planned') renderStage(); });
+for (const ev of ['qiji:wps', 'qiji:race']) addEventListener(ev, () => { if (S.trip?.status === 'planned') renderStage(); });
 $('#rideGps').onclick = gpsAction;
 // 開始導航（照原型）：有路線＝導航，沒有路線＝自由騎乘；導航模式在 nav.js
 $('#goNav').onclick = () => dispatchEvent(new Event('qiji:nav-open'));
@@ -936,6 +945,7 @@ new MutationObserver(() => { $('#sosFab').textContent = $('#sosOpen').textConten
   const place = () => { if (NARROW.matches) $('#rtop').append($('#head')); else $('#panel').insertBefore($('#head'), $('#panel .panel-mini')); refreshPad(); };
   place(); NARROW.addEventListener('change', place);
 }
+$('#raceLink').href = `/race?id=${tid}`;
 $('#warLink').href = `/war?id=${tid}`;
 $('#warFoot').href = `/war?id=${tid}`;
 $('#trUrl').textContent = `${location.origin}/osmand`;
