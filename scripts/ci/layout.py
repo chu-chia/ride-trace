@@ -55,7 +55,7 @@ def setup():
 
 def setup_race(tok):
     """競速行程（同時出發、還沒起跑）。需要本機 Valhalla 算路線，沒開就回 None 跳過"""
-    tid = call("POST", "/api/trips", {"name": "[測試] 競速版面"}, tok)["id"]
+    tid = call("POST", "/api/trips", {"name": "[測試] 競速版面", "kind": "race"}, tok)["id"]
     try:
         call("PUT", f"/api/trips/{tid}/route", {"vehicle": "scooter", "points": [
             {"lat": 25.1180, "lon": 121.5353, "name": "起"}, {"lat": 25.1395, "lon": 121.5995, "name": "終"}]}, tok)
@@ -76,7 +76,7 @@ def open_trip(pw, tok, tid, w, h, *, mobile, landscape=False, safe=None, path="/
         cdp = ctx.new_cdp_session(page)
         cdp.send("Emulation.setSafeAreaInsetsOverride", {"insets": safe})
     page.goto(f"{BASE}{path}?id={tid}", wait_until="domcontentloaded")
-    page.wait_for_function("() => document.querySelector('#quickTeam') ? document.querySelector('#quickTeam').textContent !== '載入中' : !['load', undefined].includes(document.body.dataset.view)", timeout=20000)
+    page.wait_for_function("() => document.querySelector('#qPlan') ? true : document.querySelector('#quickTeam') ? document.querySelector('#quickTeam').textContent !== '載入中' : !['load', undefined].includes(document.body.dataset.view)", timeout=20000)
     page.wait_for_timeout(1200)
     return b, page
 
@@ -116,6 +116,25 @@ def check_race(pw, tok, tid):
         b.close()
 
 
+def check_home(pw, tok):
+    """首頁：三種開團方式並排，競速的取名表單和按鈕打開就看得到，標籤的字不被列表樣式蓋掉"""
+    for w, h, mobile in ((390, 844, True), (320, 640, True), (1440, 900, False)):
+        print(f"首頁 {w}×{h}")
+        b, page = open_trip(pw, tok, "", w, h, mobile=mobile, path="/")
+        page.wait_for_selector(".live.race")
+        tops = page.evaluate("() => ['#qPlan', '#qNow', '#qRace'].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))")
+        check("建立行程、臨時開團、競速在同一列", len(set(tops)) == 1, tops)
+        over = page.evaluate("() => document.documentElement.scrollWidth - innerWidth")
+        check("沒有橫向溢出", over <= 0, over)
+        color = page.evaluate("() => getComputedStyle(document.querySelector('#trips .stg.race')).color")
+        check("競速標籤是白字", color == "rgb(255, 255, 255)", color)
+        page.evaluate("() => document.querySelector('#qRace').click()")
+        page.wait_for_timeout(900)
+        r = page.evaluate(RECT, "#planGo")
+        check("取名後的按鈕在畫面內", r and r["y"] >= 0 and r["y"] + r["height"] <= h, r)
+        b.close()
+
+
 def main():
     _, tok, tid = setup()
     if PART != "race":
@@ -124,6 +143,7 @@ def main():
     rid = setup_race(tok) if PART != "trip" else None
     if rid:
         with sync_playwright() as pw:
+            check_home(pw, tok)
             check_race(pw, tok, rid)
         call("POST", f"/api/trips/{rid}/end", {}, tok)
     if FAILS:

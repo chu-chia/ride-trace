@@ -22,7 +22,7 @@ const owner = () => !WATCH && D.trip.is_owner;
 const put = (el, v) => { if (el._v !== v) { el._v = v; el.innerHTML = v; } };
 const user = (uid) => D.members.get(uid)?.u || D.trip.people?.[uid] || { nickname: '？', color: '#888' };
 const km1 = (km) => `${km.toFixed(1)} 公里`;
-const MODE = { race: '同時出發', tt: '計時賽' };
+const MODE = R.MODE_NAME;
 const P = () => (D.route ? pathOf(D.route) : null);
 // 後端的里程（公里）→ 折線上的公尺（兩邊量法差千分之幾，用總長對齊）
 const metre = (km) => km * 1000 * P().scale;
@@ -390,15 +390,16 @@ function noneHtml() {
 }
 function renderFoot() {
   const v = view(), f = [];
-  if (v === 'setup') { f.push(`<button class="pri" type="button" id="save">${D.race ? '儲存設定' : '設成競速'}</button>`); if (D.race) f.push('<button type="button" data-a="unset">取消競速</button>', '<button type="button" data-a="live">看排名畫面</button>'); }
+  if (v === 'setup') { f.push(`<button class="pri" type="button" id="save">${D.race ? '儲存設定' : '設成競速'}</button>`); if (D.race || R.isRace(D.trip)) f.push('<button type="button" data-a="unset">取消競速</button>'); if (D.race) f.push('<button type="button" data-a="live">看排名畫面</button>'); }
   if (v === 'live' && owner() && D.race) {
     if (D.trip.status === 'planned') f.push('<button class="pri" type="button" data-a="start">開始行程</button>');
     else if (D.phase === 'grid') f.push('<button class="pri" type="button" data-a="go">起跑</button>');
+    if (D.trip.status === 'planned') f.push(`<a href="/trip?id=${tid}#team">邀請隊友</a>`);
     if (!D.race.started) f.push('<button type="button" data-a="setup">改設定</button>');
     else if (D.phase !== 'lights' && D.trip.status === 'live') f.push('<button type="button" data-a="reset">重新比賽</button>');
   }
   if (v === 'live' && D.phase === 'done') f.push('<button type="button" data-a="result">看成績</button>');
-  if (v === 'result') { f.push('<button type="button" data-a="live">看地圖</button>'); if (owner() && D.trip.status === 'live') f.push('<button type="button" data-a="reset">重新比賽</button>'); }
+  if (v === 'result') { f.push('<button type="button" data-a="live">看地圖</button>'); if (owner() && D.trip.status === 'live') f.push('<button type="button" data-a="reset">重新比賽</button>'); if (D.trip.status === 'ended' && !WATCH) f.push(`<a href="/replay?id=${tid}">看回放</a>`); }
   if (v === 'none' && owner() && !D.route) f.push(`<a class="pri" href="/plan?trip=${tid}">規劃路線</a>`);
   const html = f.join('');
   if (!$('#foot').querySelector('[data-armed="1"]')) put($('#foot'), html);   // 「再按一次」倒數中不要重畫
@@ -415,7 +416,7 @@ $('#foot').onclick = (e) => {
   const a = b.id || b.dataset.a;
   const show = (v) => { forced = v; render(); };
   const redo = async (r) => { if (r) { forced = null; await load(); } };
-  if (a === 'save') { b.disabled = true; call('PUT', '/race', { mode: E.mode, penalty_s: E.pen, marks: E.marks.map((m) => ({ name: '', km: +m.km.toFixed(3) })) }).then(async (r) => { if (!r) { b.disabled = false; return; } toast('競速設定好了', { icon: '⚑', color: '#e10600', sub: D.trip.status === 'live' ? '隊友的畫面已經換成競速' : '行程開始後就能比賽' }); forced = 'live'; await load(); }); }
+  if (a === 'save') { b.disabled = true; call('PUT', '/race', { mode: E.mode, penalty_s: E.pen, marks: E.marks.map((m) => ({ name: '', km: +m.km.toFixed(3) })) }).then(async (r) => { if (!r) { b.disabled = false; return; } toast('競速設定好了', { icon: '⚑', color: '#e10600', sub: D.trip.status === 'live' ? '隊友的畫面已經換成競速' : '接著邀請隊友，人到齊再開始行程' }); forced = 'live'; await load(); }); }
   else if (a === 'live') show(D.phase === 'done' || D.phase === 'set' ? 'live' : null);
   else if (a === 'setup' || a === 'result') show(a);
   else if (a === 'unset') armConfirm(b, '再按一次取消', async () => { if (await call('DELETE', '/race')) goBackOr(`/trip?id=${tid}`); });

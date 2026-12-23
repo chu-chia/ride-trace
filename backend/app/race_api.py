@@ -79,6 +79,7 @@ async def unset_race(tid: str, uid: str = Depends(current_uid)):
     if await race.started(tid):
         raise HTTPException(409, "比賽已經開始，要先按「重新比賽」才能取消")
     await race.drop(tid)
+    await r.hdel(K.trip(tid), "kind")   # 使用者決定不比了：變回一般行程（清路線造成的 drop 不動 kind）
     return {"race": None}
 
 

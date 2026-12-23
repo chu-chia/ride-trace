@@ -11,6 +11,13 @@ test('計時進位：59.97 秒是 1:00.0，不是 0:60.0', () => {
   assert.deepEqual([0, 3240, -1500, 59940, 59960, 65300, null].map(R.fmtDelta), ['+0.0', '+3.2', '−1.5', '+59.9', '+1:00.0', '+1:05.3', '']);
 });
 
+test('競速行程的下一步：賽道 → 起點線、終點線 → 都好了；一般行程不管', () => {
+  const T = (kind, race) => ({ kind, race });
+  assert.deepEqual([T('race'), T(undefined, 'tt'), T('race', 'race'), T(), null].map(R.isRace), [true, true, true, false, false]);
+  assert.deepEqual([[T('race'), false], [T('race'), true], [T('race', 'tt'), true], [T('race', 'tt'), false], [T(undefined, 'race'), true], [T(), false]].map((a) => R.raceTodo(...a)),
+    ['route', 'marks', null, 'route', null, null]);
+});
+
 test('起跑燈：每秒亮一顆，五顆全亮後等到燈滅', () => {
   const lights = 10_000, go = 16_500;
   assert.deepEqual([9_999, 10_000, 11_000, 14_000, 16_499].map((t) => R.lightsAt(lights, go, t).lit), [0, 1, 2, 5, 5]);

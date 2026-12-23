@@ -96,10 +96,10 @@ async def kicked_by_events(tid: str, uid: str) -> bool:
     return False
 
 
-def default_name() -> str:
+def default_name(kind: str) -> str:
     """名稱留空：用台灣日期，不會每一趟都叫「臨時開團」（UX-44）。"""
     d = datetime.now(TPE)
-    return f"{d.month}/{d.day}（{'一二三四五六日'[d.weekday()]}）臨時開團"
+    return f"{d.month}/{d.day}（{'一二三四五六日'[d.weekday()]}）{'競速' if kind == 'race' else '臨時開團'}"
 
 
 def dedupe_colors(members: list[dict]) -> None:
@@ -117,6 +117,7 @@ def dedupe_colors(members: list[dict]) -> None:
 
 class CreateIn(BaseModel):
     name: str
+    kind: Literal["trip", "race"] = "trip"   # race：首頁「競速」開的，還沒設起點線前也要認得出來（設好後另有 race＝賽制）
 
 
 async def new_invite(tid: str) -> str:
@@ -145,12 +146,13 @@ async def renew_invite(tid: str, code: str | None) -> str:
 
 @router.post("")
 async def create_trip(body: CreateIn, uid: str = Depends(current_uid)):
-    name = body.name.strip()[:30] or default_name()
+    name = body.name.strip()[:30] or default_name(body.kind)
     tid = str(await r.incr("seq:trip"))
     code = await new_invite(tid)
     ts = now_ms()
     async with r.pipeline(transaction=True) as p:
-        p.hset(K.trip(tid), mapping={"name": name, "owner": uid, "status": "planned", "invite": code, "created": ts})
+        p.hset(K.trip(tid), mapping={"name": name, "owner": uid, "status": "planned", "invite": code, "created": ts,
+                                     **({"kind": "race"} if body.kind == "race" else {})})
         p.sadd(K.members(tid), uid)
         p.zadd(K.user_trips(uid), {tid: ts})
         await p.execute()

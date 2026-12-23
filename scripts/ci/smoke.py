@@ -60,6 +60,12 @@ call("GET", f"/api/trips/{tid}")
 if call("GET", f"/api/trips/{tid}/race")["race"] is not None:   # 沒設競速的行程：讀得到、內容是空的
     sys.exit("失敗：一般行程不應該有競速設定")
 call("POST", f"/api/trips/{tid}/race/go", {}, expect=409)
+rid = call("POST", "/api/trips", {"name": "CI 競速", "kind": "race"})["id"]   # 首頁「競速」開的：列表認得出來，取消後變回一般行程
+kind = lambda: {t["id"]: t.get("kind") for t in call("GET", "/api/trips")}[rid]  # noqa: E731
+was = kind()
+call("DELETE", f"/api/trips/{rid}/race")
+if (was, kind()) != ("race", None):
+    sys.exit(f"失敗：競速行程的類型不對：{was} → {kind()}")
 call("POST", f"/api/trips/{tid}/end", {})
 
 # 匯入足跡：比剛剛即時回報還舊的 GPX（要走合併重建），worker 處理完應該新增 20 點；同一份再傳一次應該全部算重複

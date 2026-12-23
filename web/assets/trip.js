@@ -4,7 +4,7 @@ import { cameraGestures, resumeMs } from '/assets/gestures.js';
 import { liveSocket } from '/assets/livesock.js';
 import { gpsQueue } from '/assets/gpsqueue.js';
 import { trailChangeDetector } from '/assets/trail-change.js';
-import { RACE_EVENTS } from '/assets/race-core.js';
+import { RACE_EVENTS, isRace, raceTodo, MODE_NAME } from '/assets/race-core.js';
 
 const tid = new URLSearchParams(location.search).get('id');
 // 打錯 id、不是成員、被移出、沒登入：先擋下來顯示錯誤畫面（或導去登入），不會卡在「載入中」一直重連（UX-02）
@@ -426,21 +426,21 @@ function renderStage() {
     const meet = meetPoint();
     const startBtn = owner ? '<button class="btn main green" id="startBtn">開始行程</button>' : '';
     const waitBtn = `<button class="btn main wait" disabled>等 ${esc(ownerName)} 按開始…</button>`;
-    const rc = window.qijiRace?.cfg;   // 有設定競速才多一列
-    const raceItem = rc ? ci(true, '競速', `${rc.mode === 'race' ? '同時出發' : '計時賽'}・${(rc.marks.at(-1).km - rc.marks[0].km).toFixed(1)} 公里・${rc.marks.length - 1} 段`, owner ? '修改' : '看', 'cRace') : '';
+    const rc = window.qijiRace?.cfg, needRace = raceTodo(t, !!sum);   // 競速行程才多一列；從首頁開的還沒設線也要列出來
+    const raceItem = needRace ? ci(false, '起點線、終點線', needRace === 'route' ? '規劃好賽道就能設' : '還沒設，設好才會計時、排名', needRace === 'marks' ? (owner ? '設定 ›' : '看') : '', 'cRace') : rc ? ci(true, '競速', `${MODE_NAME[rc.mode]}・${(rc.marks.at(-1).km - rc.marks[0].km).toFixed(1)} 公里・${rc.marks.length - 1} 段`, owner ? '修改' : '看', 'cRace') : '';
     let html;
     if (st === 'prep') {
       // 準備：路線、隊友、集合點三件事；主按鈕永遠是「下一件該做的事」（照原型），都好了才是開始
       const invTxt = n > 1 ? `${n} 人已加入：${esc(others.slice(0, 4).join('、') + (others.length > 4 ? ` 等 ${others.length} 人` : ''))}` : '現在只有你一個人';
       // 臨時開團（首頁「現在就出發」）：路線、集合點都不是必要的，主按鈕直接是邀請隊友，有人了就是開始
       let quick = false; try { quick = localStorage.getItem(`qiji:quick:${tid}`) === '1'; } catch { /* 私密模式 */ }
-      const todo = owner ? (!sum && !quick ? ['cRoute', '規劃路線'] : n < 2 ? ['cInvite', '邀請隊友'] : !meet && !quick ? ['cMeet', '設定集合點'] : null) : null;
+      const todo = owner ? (!sum && !quick ? ['cRoute', isRace(t) ? '規劃賽道' : '規劃路線'] : needRace === 'marks' ? ['cRace', '設起點線、終點線'] : n < 2 ? ['cInvite', '邀請隊友'] : !meet && !quick ? ['cMeet', '設定集合點'] : null) : null;
       html = `<p class="stage-h">出發前準備</p>
-        <p class="stage-p">三件事打勾就準備好了；有人開始分享位置，就會進到「集合」。</p>
+        <p class="stage-p">${isRace(t) ? '四' : '三'}件事打勾就準備好了；有人開始分享位置，就會進到「集合」。</p>
         <div class="check">
-          ${ci(!!sum, '規劃路線', routeTxt, owner ? (sum ? '修改' : '規劃 ›') : '看', 'cRoute')}
-          ${ci(n > 1, '邀請隊友', invTxt, n > 1 ? '再邀' : '邀請 ›', 'cInvite')}
+          ${ci(!!sum, isRace(t) ? '規劃賽道' : '規劃路線', routeTxt, owner ? (sum ? '修改' : '規劃 ›') : '看', 'cRoute')}
           ${raceItem}
+          ${ci(n > 1, '邀請隊友', invTxt, n > 1 ? '再邀' : '邀請 ›', 'cInvite')}
           ${ci(!!meet, '集合點', meet ? (meet.implicit ? `沒另外設，在起點「${esc(meet.name)}」集合` : esc(meet.name)) : '還沒設定（在地圖上點一下就能加）', meet ? (meet.implicit && owner ? '改 ›' : '看') : (owner ? '設定 ›' : '看'), 'cMeet')}
         </div>
         ${owner

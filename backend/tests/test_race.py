@@ -463,6 +463,38 @@ def test_計時賽不用按起跑(line):
     assert line.post(f"/api/trips/{T}/race/go", headers={"x-uid": "1"}).status_code == 409
 
 
+def new_trip(c, **body):
+    return c.post("/api/trips", json=body, headers={"x-uid": "1"})
+
+
+def test_首頁開競速_行程標成競速_取消競速後變回一般行程(line):
+    run(FAKE.hset(K.user("1"), mapping={"username": "u1", "nickname": "騎士1", "color": "#0a84ff"}))
+    t = new_trip(line, name="週日計時賽", kind="race").json()
+    assert (t["name"], t["kind"], t.get("race")) == ("週日計時賽", "race", None)      # 還沒設起點線、終點線
+    assert [(x["id"], x["kind"]) for x in line.get("/api/trips", headers={"x-uid": "1"}).json()] == [(t["id"], "race")]
+    run(FAKE.hset(K.trip(t["id"]), "route", "r1"))
+    url = f"/api/trips/{t['id']}/race"
+    assert line.put(url, json={"mode": "tt"}, headers={"x-uid": "1"}).status_code == 200
+    assert run(FAKE.hmget(K.trip(t["id"]), "kind", "race")) == ["race", "tt"]
+    assert line.delete(url, headers={"x-uid": "1"}).json() == {"race": None}
+    assert run(FAKE.hmget(K.trip(t["id"]), "kind", "race")) == [None, None]
+
+
+def test_清掉路線還是競速行程_重新規劃後接著設定(line):
+    put(line)
+    run(FAKE.hset(K.trip(T), "kind", "race"))
+    run(race.on_route_change(T, None))
+    assert run(FAKE.hmget(K.trip(T), "kind", "race")) == ["race", None]
+
+
+def test_名字留空_競速和一般行程用不同的預設名稱(line):
+    run(FAKE.hset(K.user("1"), mapping={"username": "u1", "nickname": "騎士1", "color": "#0a84ff"}))
+    race_name, trip = new_trip(line, name=" ", kind="race").json()["name"], new_trip(line, name="").json()
+    assert race_name.endswith("）競速") and trip["name"].endswith("）臨時開團")
+    assert "kind" not in trip
+    assert new_trip(line, name="x", kind="other").status_code == 422
+
+
 def test_退出比賽_之後的點不再計時_完賽後不能退(line):
     async def go():
         await setup(riders=("1", "2"))

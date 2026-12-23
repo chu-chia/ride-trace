@@ -62,7 +62,7 @@ function renderCard() {
   if (card.hidden) return;
   const len = c ? `${(c.marks.at(-1).km - c.marks[0].km).toFixed(1)} 公里・${c.marks.length - 1} 段` : '';
   const state = !c ? '' : D.phase === 'done' ? '比賽結束' : c.started ? '比賽中' : t.status === 'live' ? (c.mode === 'race' ? '等建立者按起跑' : '通過起點線就開始計時') : '行程開始後才能比賽';
-  put(card, `<i class="fl"></i><div><b>${c ? `競速・${c.mode === 'race' ? '同時出發' : '計時賽'}` : '這趟要比賽嗎？'}</b><small>${c ? `${len}・${state}` : '設起點線和終點線，就會計時、排名'}</small></div><a class="btn" href="${raceUrl}">${!c || set ? '設定' : D.phase === 'done' ? '看成績' : '看排名'}</a>`);
+  put(card, `<i class="fl"></i><div><b>${c ? `競速・${c.mode === 'race' ? '同時出發' : '計時賽'}` : R.isRace(t) ? '還沒設起點線、終點線' : '這趟要比賽嗎？'}</b><small>${c ? `${len}・${state}` : '設好就會計時、排名'}</small></div><a class="btn" href="${raceUrl}">${!c || set ? '設定' : D.phase === 'done' ? '看成績' : '看排名'}</a>`);
 }
 
 /* ---------- 導航模式上的騎士畫面 ---------- */
@@ -189,6 +189,7 @@ function apply(d) {
 }
 function setCfg(race) {
   D.race = race; window.qijiRace.cfg = race;
+  if (S.trip) S.trip.race = race?.mode;   // 行程頁的「下一步」看這個（R.raceTodo）
   if (!race) Object.assign(D, { phase: null, go: null, lights: null, rows: [], best: {} });
   drawMarks();
   dispatchEvent(new Event('qiji:race'));

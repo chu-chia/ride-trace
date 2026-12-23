@@ -4,6 +4,7 @@
 (() => {
   const BASE = '__BASE__';            // build.py 換成 /ride-trace/app/
   const DATA = BASE + 'demo-data/';
+  const DEMO_TRIP = '136';            // 錄好的行程（trip-136、plan-136、war-136）
   const file = location.pathname.split('/').pop() || 'index.html';
   const page = file.replace(/\.html$/, '') || 'index';
   const q = new URLSearchParams(location.search);
@@ -162,6 +163,7 @@
       const hit = lookup(fx.sets, 'POST', new URL(u.pathname + (kind ? '#' + kind : ''), location.href), kind);
       if (hit) return json(shifter(hit[1])(hit[0].body), hit[0].status || 200);
     }
+    if (method === 'POST' && u.pathname === '/api/trips') return json({ id: DEMO_TRIP });   // 展示版：建立行程／競速都接到錄好的那趟，看得到下一頁
     if (method !== 'GET') { demoToast(); return json({ ok: true, demo: true }); }
     const hit = lookup(fx.sets, method, u);
     if (!hit) return BUILTIN[u.pathname] ? json(BUILTIN[u.pathname]) : json({ detail: '展示模式沒有這筆資料' }, 404);

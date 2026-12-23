@@ -15,6 +15,12 @@ export function fmtDelta(ms) {
   return (ms < 0 ? '−' : '+') + (Math.abs(ms) < 59950 ? (Math.abs(ms) / 1000).toFixed(1) : fmtClock(Math.abs(ms)));
 }
 
+// 這趟是不是競速：首頁「競速」開的（kind），或後來在競速頁設定的（race＝賽制）
+export const isRace = (t) => t?.kind === 'race' || !!t?.race;
+// 競速行程下一步還缺什麼：route 賽道 → marks 起點線、終點線 → null 都好了（不是競速也是 null）
+export const raceTodo = (t, hasRoute) => (!isRace(t) ? null : !hasRoute ? 'route' : !t.race ? 'marks' : null);
+export const MODE_NAME = { race: '同時出發', tt: '計時賽' };
+
 // 對時：手機和伺服器的時鐘差。往返越快的那次越準，只留最好的一次
 export function serverClock() {
   let best = Infinity, off = 0;

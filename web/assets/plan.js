@@ -3,11 +3,13 @@
 // Google Maps 匯入 /api/routes/parse-gmaps、套用 PUT /api/trips/{id}/route（停靠站可以順便加成休息點）。
 import { api, tripGate, $, esc, setLabel, press, sheetDrag, armConfirm, goBackOr } from '/assets/common.js';
 import { createMap, addCompass, styleMenu } from '/assets/mapbase.js';
+import { raceTodo } from '/assets/race-core.js';
 
 const tid = new URLSearchParams(location.search).get('trip');
 if (!tid) location.replace('/');
 await tripGate(tid);  // 錯誤 id／非成員／被移出：和行程頁同一個錯誤畫面（以前非成員會看到空白規劃頁）
 $('#back').href = `/trip?id=${tid}`;
+const fromRace = new URL(document.referrer || location.href).pathname === '/race';   // 從競速頁來規劃賽道：套用後回競速頁
 
 const M = createMap($('#map'), { style: 'dark', center: [121.0, 23.8], zoom: 7, terrain: false, interactive3d: false, rotate: true });
 addCompass(M, document.querySelector('.tools'));  // 指北針：點一下北方朝上
@@ -22,6 +24,8 @@ const S = { pts: [EMPTY(), EMPTY()], routes: [], sel: 0, trip: null, vehicle: 's
 window.qijiPlan = S; // 除錯用
 const ok = (p) => Number.isFinite(p.lat) && Number.isFinite(p.lon);
 const route = () => S.routes[S.sel] || null;
+// 競速行程還沒設起點線、終點線：賽道套用後直接接著設（競速頁）
+const toMarks = () => S.trip?.status === 'planned' && raceTodo(S.trip, true) === 'marks';
 
 /* ───── 工具 ───── */
 const toRad = (d) => (d * Math.PI) / 180;
@@ -350,7 +354,8 @@ function renderSheet() {
   const r = route(), owner = !!S.trip?.is_owner && S.trip?.status !== 'ended';
   $('#goNav').disabled = !r;
   $('#apply').disabled = !r || !owner;
-  if ($('#apply').dataset.armed !== '1') $('#apply').textContent = !S.trip || owner ? (S.trip?.status === 'live' ? '改用這條路線' : '套用到行程') : S.trip.status === 'ended' ? '行程已結束' : '只有建立者能套用';
+  if ($('#apply').dataset.armed !== '1') $('#apply').textContent = !S.trip || owner ? (S.trip?.status === 'live' ? '改用這條路線' : toMarks() ? '下一步：設起點線' : '套用到行程') : S.trip.status === 'ended' ? '行程已結束' : '只有建立者能套用';
+  document.querySelector('.cta').classList.toggle('next', owner && toMarks());
   $('#clr').classList.toggle('hidden', !owner || !S.saved);
   $('#asRestWrap').classList.toggle('hidden', !owner);
   if (!r) {
@@ -494,8 +499,8 @@ async function applyRoute() {
         await api(`/api/trips/${tid}/waypoints`, { method: 'POST', body: { name: p.name || `停靠站 ${i + 1}`, lat: p.lat, lon: p.lon, kind: 'rest' } }).catch(() => {});
       }
     }
-    ptoast(S.trip?.status === 'live' ? `已改路線：${r.summary.km} km，不在新路線上的人會自動規劃接回` : `已套用到這趟行程：${r.summary.km} km，隊友馬上看到新路線`);
-    setTimeout(() => goBackOr(`/trip?id=${tid}`), 1100);  // 回到進來的行程頁，不要在歷史紀錄多疊一層（不然行程頁按返回又回到這裡）
+    ptoast(toMarks() ? `賽道 ${r.summary.km} km，接著設起點線和終點線` : S.trip?.status === 'live' ? `已改路線：${r.summary.km} km，不在新路線上的人會自動規劃接回` : `已套用到這趟行程：${r.summary.km} km，隊友馬上看到新路線`);
+    setTimeout(() => goBackOr(toMarks() || fromRace ? `/race?id=${tid}` : `/trip?id=${tid}`), 1100);  // 回到進來的行程頁，不要在歷史紀錄多疊一層（不然行程頁按返回又回到這裡）
   } catch (err) { ptoast(err.message); $('#apply').disabled = false; }
 }
 $('#imp').onclick = () => { $('#gForm').classList.toggle('hidden'); if (!$('#gForm').classList.contains('hidden')) $('#gUrl').focus(); };

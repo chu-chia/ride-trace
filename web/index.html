@@ -67,6 +67,12 @@
   .live .acts{display:flex;gap:8px;margin-top:12px}
   .live .acts .btn{flex:1;background:rgba(255,255,255,.14);color:#fff;text-decoration:none;min-height:44px}
   .live .acts .btn.primary{background:#ff8a3d;color:#1d1d1f;flex:1.4}
+  .live.race{background:linear-gradient(135deg,#5c0a08,#14141c 62%)}
+  .live.race h2{font-style:italic;font-weight:800}
+  .live.race .avs .avatar{box-shadow:0 0 0 2px #1c1218}
+  .live.race .avs .st{border-color:#1c1218}
+  .live.race .prog i{background:#ff3b30}
+  .live.race .acts .btn.primary{background:#e10600;color:#fff}
   .stepper{display:flex;align-items:center;margin:10px 0 4px;font-size:12px;font-weight:700;color:rgba(255,255,255,.65)}
   .stepper .s{display:flex;align-items:center;gap:5px;white-space:nowrap}
   .stepper .s i{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:11px;background:rgba(255,255,255,.18);color:#fff}
@@ -82,12 +88,17 @@
 
   .sec-t{font-size:13px;font-weight:700;color:var(--muted);margin:18px 4px 8px;display:flex;justify-content:space-between;align-items:center}
   .sec-t a{color:var(--accent-ink);font-weight:600;text-decoration:none}
-  .quick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-  .quick button{border:0;background:var(--surface);color:var(--fg);font:inherit;border-radius:16px;padding:14px;text-align:left;display:flex;flex-direction:column;gap:6px;min-height:86px;cursor:pointer}
+  .quick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .quick button{border:0;background:var(--surface);color:var(--fg);font:inherit;border-radius:16px;padding:12px;text-align:left;display:flex;flex-direction:column;gap:6px;min-height:86px;min-width:0;cursor:pointer}
   .quick b{font-size:15.5px}.quick span{font-size:12.5px;color:var(--muted)}
   .quick .ic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent-ink)}
   .quick .ic svg{width:18px;height:18px}
   .quick button:disabled{opacity:.6}
+  /* 競速：跟比賽畫面同一套黑底紅色（race.css），不跟深淺色切換 */
+  .quick .race{background:linear-gradient(160deg,#4a0705,#14141c 70%);color:#fff}
+  .quick .race b{font-weight:800;font-style:italic}
+  .quick .race span{color:#c3c3cf}
+  .quick .race .ic{background:#e10600;color:#fff}
   .demoLink{display:flex;align-items:center;gap:12px;margin-top:10px;padding:12px 14px;border-radius:16px;background:var(--surface);color:var(--fg);text-decoration:none;min-height:56px}
   .demoLink[hidden]{display:none}
   .demoLink .ic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent-ink);flex:none}
@@ -95,7 +106,8 @@
   .demoLink .m{flex:1;min-width:0;display:flex;flex-direction:column}.demoLink .m b{font-size:15.5px}.demoLink .m span{font-size:12.5px;color:var(--muted)}
   .namef{display:flex;flex-direction:column;gap:8px;margin-top:10px;background:var(--surface);border-radius:16px;padding:12px}
   .namef[hidden]{display:none}
-  .namef .r{display:flex;gap:8px}.namef .r .btn{flex:1}
+  .namef .hint{margin:0 2px;font-size:13px;color:var(--muted)}.namef .hint:empty{display:none}
+  .namef .r{display:flex;gap:8px}.namef .r .btn{flex:1}.namef .r .btn.primary{flex:1.6}
   .join{display:flex;gap:8px;margin-top:10px}
   .join input{flex:1;min-width:0;height:46px;border-radius:12px;border:0;background:var(--surface);color:var(--fg);padding:0 14px;font-size:16px;letter-spacing:2px;text-transform:uppercase}
   .join .btn{min-height:46px}
@@ -125,6 +137,8 @@
   .stg.ride{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok-ink)}
   .stg.gather{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent-ink)}
   .stg.prep,.stg.done{background:var(--surface-2);color:var(--muted)}
+  .stg.race,.tl .m .stg.race{background:#d00500;color:#fff;font-size:12px;font-style:italic}
+  .live .stg.race{margin:0}
 
   /* 足跡統計：鄉鎮完成度環＋三個數字 */
   .fps{display:flex;gap:12px;align-items:center;text-decoration:none;color:inherit}
@@ -148,12 +162,14 @@
 
   <div class="sec-t">開新的一趟</div>
   <div class="quick">
-    <button type="button" id="qPlan"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><b>建立行程</b><span>取個名字，先規劃路線再邀人</span></button>
-    <button type="button" id="qNow"><span class="ic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></span><b>臨時開團</b><span>現在就出發，直接進行程</span></button>
+    <button type="button" id="qPlan"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><b>建立行程</b><span>先規劃再邀人</span></button>
+    <button type="button" id="qNow"><span class="ic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></span><b>臨時開團</b><span>現在就出發</span></button>
+    <button type="button" class="race" id="qRace"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h13l-3 4.5L18 13H5"/></svg></span><b>競速</b><span>計時、比名次</span></button>
   </div>
   <form class="namef" id="planF" hidden>
     <input class="input" id="tripName" placeholder="行程名稱，例如 武嶺日出團" maxlength="30" aria-label="行程名稱（留空會用今天日期命名）">
-    <div class="r"><button type="button" class="btn" id="planCancel">取消</button><button class="btn primary">建立並規劃路線</button></div>
+    <p class="hint" id="planHint"></p>
+    <div class="r"><button type="button" class="btn" id="planCancel">取消</button><button class="btn primary" id="planGo">建立並規劃路線</button></div>
   </form>
   <a class="demoLink" id="demoLink" hidden href="#"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span><span class="m"><b>看示範車隊</b><span id="demoSub">一群騎士正在騎中橫，即時戰情室，不用加入</span></span><span aria-hidden="true">›</span></a>
   <form class="join" id="joinF">
@@ -186,6 +202,7 @@
 import { api, $, esc, avatar, clock, dur, isWeak, toast } from '/assets/common.js';
 import { drawFootprint } from '/assets/footmini.js';
 import { swr } from '/assets/swr.js';
+import { isRace, raceTodo, MODE_NAME } from '/assets/race-core.js';
 const d = new Date();
 $('#today').textContent = `${d.getMonth() + 1} 月 ${d.getDate()} 日 星期${'日一二三四五六'[d.getDay()]}`;
 const CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
@@ -230,6 +247,7 @@ const routeLine = (rs) => {
   const a = p[0].name || '起點', b = p[p.length - 1].name || '終點';
   return `${esc(a)} → ${esc(b)}・${km >= 10 ? Math.round(km) : km.toFixed(1)} 公里`;
 };
+const raceTag = '<span class="stg race">競速</span>';
 const getRoute = (id) => api(`/api/trips/${id}/route/summary`).catch(() => ({}));
 
 async function heroLive(t) {
@@ -243,27 +261,31 @@ async function heroLive(t) {
   const avg = kms.length ? kms.reduce((a, b) => a + b, 0) / kms.length : null;
   const pct = km && avg != null ? Math.max(0, Math.min(100, Math.round(avg / km * 100))) : null;
   const on = det.members.filter((m) => dotOf(m, false) !== 'off').length;
-  return `<section class="live">
-    <div class="row1"><span class="pulse"></span>${riding ? '你正在騎' : '車隊騎乘中'}・已出發 <span class="num">${dur(Date.now() - +t.started)}</span></div>
-    <h2>${esc(t.name)}</h2><div class="sub">${line || `${det.members.length} 人・沒有規劃路線`}</div>
+  const race = isRace(det), marks = det.is_owner && raceTodo(det, !!line) === 'marks';
+  return `<section class="live ${race ? 'race' : ''}">
+    <div class="row1">${race ? raceTag : ''}<span class="pulse"></span>${riding ? '你正在騎' : '車隊騎乘中'}・已出發 <span class="num">${dur(Date.now() - +t.started)}</span></div>
+    <h2>${esc(t.name)}</h2><div class="sub">${det.race ? `${MODE_NAME[det.race]}・` : ''}${line || `${det.members.length} 人・沒有規劃路線`}</div>
     ${stepper('ride')}
     ${avatars(det.members, false)}
     ${pct != null ? `<div class="prog"><i style="width:${pct}%"></i></div><div class="sub num">全隊進度 ${pct}%・平均 ${avg.toFixed(1)}／${Math.round(km)} 公里</div>` : `<div class="sub">${on}／${det.members.length} 人正在回報位置</div>`}
-    <div class="acts"><a class="btn primary" href="/nav?id=${t.id}">${line ? '繼續導航' : '繼續騎乘'}</a><a class="btn" href="/trip?id=${t.id}">看全隊</a></div></section>`;
+    <div class="acts"><a class="btn primary" href="/nav?id=${t.id}">${det.race ? '進入比賽' : line ? '繼續導航' : '繼續騎乘'}</a>${det.race || marks ? `<a class="btn" href="/race?id=${t.id}">${marks ? '設起點線、終點線' : '看排名'}</a>` : `<a class="btn" href="/trip?id=${t.id}">看全隊</a>`}</div></section>`;
 }
 async function heroPlanned(t) {
   const [det, rs] = await Promise.all([api('/api/trips/' + t.id), getRoute(t.id)]);
   const sharing = det.members.filter((m) => dotOf(m, true) !== 'off').length;
   const gather = sharing > 0;
   const line = routeLine(rs);
-  const wait = det.is_owner && !line;
-  return { gather, html: `<section class="live">
-    <div class="row1"><span class="pulse ${gather ? 'wait' : 'idle'}"></span>${gather ? '集合中・還沒出發' : `準備中・建立於 ${new Date(+t.created).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' })}`}</div>
-    <h2>${esc(t.name)}</h2><div class="sub">${line || '還沒規劃路線'}</div>
+  const race = isRace(det), todo = det.is_owner && (raceTodo(det, !!line) || (line ? null : 'route'));
+  // 建立者的下一步：沒路線先規劃，競速再設起點線、終點線；都好了主按鈕才是打開行程
+  const step = todo === 'route' ? `<a class="btn primary" href="/plan?trip=${t.id}">${race ? '規劃賽道' : '規劃路線'}</a>`
+    : todo === 'marks' ? `<a class="btn primary" href="/race?id=${t.id}">設起點線、終點線</a>` : '';
+  return { gather, html: `<section class="live ${race ? 'race' : ''}">
+    <div class="row1">${race ? raceTag : ''}<span class="pulse ${gather ? 'wait' : 'idle'}"></span>${gather ? '集合中・還沒出發' : `準備中・建立於 ${new Date(+t.created).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' })}`}</div>
+    <h2>${esc(t.name)}</h2><div class="sub">${det.race ? `${MODE_NAME[det.race]}・` : ''}${line || (race ? '還沒規劃賽道' : '還沒規劃路線')}</div>
     ${stepper(gather ? 'gather' : 'prep')}
     ${avatars(det.members, true)}
     <div class="sub">${gather ? `${sharing}／${det.members.length} 人在分享位置` : `${det.members.length} 人・邀請碼 <span class="num">${esc(t.invite)}</span>`}</div>
-    <div class="acts">${wait ? `<a class="btn primary" href="/plan?trip=${t.id}">規劃路線</a><a class="btn" href="/trip?id=${t.id}">打開行程</a>` : `<a class="btn primary" href="/trip?id=${t.id}">${gather ? '前往集合' : '打開行程'}</a>`}</div></section>` };
+    <div class="acts">${step}<a class="btn ${step ? '' : 'primary'}" href="/trip?id=${t.id}">${gather && !step ? '前往集合' : '打開行程'}</a>${det.race ? `<a class="btn" href="/race?id=${t.id}">比賽畫面</a>` : ''}</div></section>` };
 }
 const heroEmpty = () => `<section class="empty"><h2>下一趟要去哪？</h2><p>建立一趟行程、規劃路線、邀請朋友；出發當天大家就看得到彼此。</p>
   <button type="button" class="btn primary main" id="heroNew">建立行程</button></section>`;
@@ -275,9 +297,10 @@ const tripWhen = (t) => (t.started ? `${md(t.started)} ${clock(+t.started)} 出�
 const PAST_SHOW = 5;
 let showAllPast = false;
 function row(t, stage) {
-  const ended = t.status === 'ended';
+  const ended = t.status === 'ended', result = ended && t.race;   // 競速比完看成績，成績頁裡可以再點回放
+  const href = result ? `/race?id=${t.id}` : ended ? `/replay?id=${t.id}` : `/trip?id=${t.id}`;
   const bg = ended ? '#8e8e93' : t.status === 'live' ? 'var(--accent-fill)' : '#5856d6';
-  return `<a class="li" href="/${ended ? 'replay' : 'trip'}?id=${t.id}"><span class="ta" style="background:${bg}" aria-hidden="true">${esc([...(t.name || '騎')][0])}</span><span class="m"><b>${esc(t.name)}</b><span>${tripWhen(t)}・${t.member_count} 人<span class="stg ${stage}">${ST_NAME[stage]}</span></span></span>${ended ? '<span class="r">回放</span>' : CHEV}</a>`;
+  return `<a class="li" href="${href}"><span class="ta" style="background:${bg}" aria-hidden="true">${esc([...(t.name || '騎')][0])}</span><span class="m"><b>${esc(t.name)}</b><span>${tripWhen(t)}・${t.member_count} 人<span class="stg ${stage}">${ST_NAME[stage]}</span>${isRace(t) ? raceTag : ''}</span></span>${ended ? `<span class="r">${result ? '成績' : '回放'}</span>` : CHEV}</a>`;
 }
 function renderList(trips, heroId, heroStage) {
   if (!trips.length) { $('#trips').innerHTML = '<div class="li"><span class="muted">還沒有行程。在上面建立一個，或輸入朋友給的邀請碼。</span></div>'; return; }
@@ -305,7 +328,7 @@ async function loadTrips() {
     }
   } catch { html = ''; heroId = null; }
   $('#hero').innerHTML = html || heroEmpty();
-  if ($('#heroNew')) $('#heroNew').onclick = openPlanForm;
+  if ($('#heroNew')) $('#heroNew').onclick = () => openPlanForm('trip');
   renderList(trips, heroId, heroStage);
 }
 
@@ -323,16 +346,27 @@ async function join(code) {
   try { const t = await api('/api/trips/join', { method: 'POST', body: { code, role } }); location.href = '/trip?id=' + t.id; }
   catch (e) { $('#err').textContent = e.message; }
 }
-async function create(name, then) {
+async function create(name, then, kind = 'trip') {
   $('#err').textContent = '';
-  try { const t = await api('/api/trips', { method: 'POST', body: { name } }); location.href = then(t.id); }
+  try { const t = await api('/api/trips', { method: 'POST', body: { name, kind } }); location.href = then(t.id); }
   catch (err) { $('#err').textContent = err.message; $('#qNow').disabled = false; }
 }
-function openPlanForm() { $('#planF').hidden = false; $('#tripName').focus(); }
-$('#qPlan').onclick = openPlanForm;
+// 建立行程和競速共用同一張表單，差在文字和建好之後的類型
+let newKind = 'trip';
+function openPlanForm(kind) {
+  newKind = kind;
+  const race = kind === 'race';
+  $('#tripName').placeholder = race ? '比賽名稱，例如 週日計時賽' : '行程名稱，例如 武嶺日出團';
+  $('#planHint').textContent = race ? '接著規劃賽道、設起點線和終點線，再邀請隊友。' : '';
+  $('#planGo').textContent = race ? '建立並規劃賽道' : '建立並規劃路線';
+  $('#planF').hidden = false; $('#tripName').focus({ preventScroll: true });
+  $('#planF').scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+}
+$('#qPlan').onclick = () => openPlanForm('trip');
+$('#qRace').onclick = () => openPlanForm('race');
 $('#planCancel').onclick = () => { $('#planF').hidden = true; };
 // 建立行程：先取名字，建好直接進規劃路線
-$('#planF').onsubmit = (e) => { e.preventDefault(); create($('#tripName').value.trim(), (id) => `/plan?trip=${id}`); };
+$('#planF').onsubmit = (e) => { e.preventDefault(); create($('#tripName').value.trim(), (id) => `/plan?trip=${id}`, newKind); };
 // 臨時開團：不用取名，交給後端用台灣日期命名（例如「11/19（四）臨時開團」，UX-44）
 // 記一下是臨時開團：行程頁的主按鈕跳過「規劃路線」，直接是邀請／開始
 $('#qNow').onclick = () => { $('#qNow').disabled = true; create('', (id) => { try { localStorage.setItem(`qiji:quick:${id}`, '1'); } catch { /* 私密模式 */ } return `/trip?id=${id}`; }); };
