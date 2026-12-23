@@ -1,5 +1,5 @@
 # 報告網頁＋騎跡展示版 → GitHub Pages（https://chu-chia.github.io/ride-trace/）
-# 只在報告、前端或建置腳本改了才重新發布；展示資料在 report/demo-data/（用 scripts/pages/record_demo.py 在 Mac 錄）
+# 只在報告、前端或建置腳本改了才重新發布；展示資料在 report/demo-data/（用 scripts/pages/record_demo.py 在 Mac 錄；足跡是 make_fake_footprint.py 產生的合成資料）
 name: Pages
 on:
   push:
@@ -24,6 +24,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
+      - name: 展示資料沒有不該公開的東西
+        run: python3 scripts/pages/check_demo_data.py
       - name: 建置網站（報告＋展示版）
         run: python3 scripts/pages/build.py --base /ride-trace/
       - uses: actions/configure-pages@v5

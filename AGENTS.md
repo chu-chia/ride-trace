@@ -14,9 +14,10 @@ DBMS 課程的 Redis 個人專題。**重點是展示 Redis 的進階功能**，
 
 - **回覆、文件、註解一律繁體中文**；程式碼、檔名、指令保留原文。
 - **個人位置資料絕不進版控、絕不送到外部服務**：`data/` 整個在 `.gitignore`。GPX、軌跡 JSON、Valhalla 路網都在那裡。地圖比對只能用本機 Valhalla，不能用公開的 OSRM／Google。
+  報告網頁的足跡展示資料與 README 截圖只用合成資料（`scripts/pages/make_fake_footprint.py`）；文件裡的指令範例也不要貼真實的熱門格子。
 - 測試帳號密碼放在 `data/本機帳號.md`（不進版控），不要寫進任何會 commit 的檔案。
 - commit：標題用 `type: 繁中說明`（feat／fix／docs／refactor…），`git add` 明確列檔案，不要用 `git add -A`。
-- 遠端：`origin` = `https://github.com/chu-chia/ride-trace`（私人，2026-11-22 建立，課程規定用 GitHub；Windows 正式機從這裡部署）。`gitlab` = `https://gitlab.com/jerry.20070419/ride-trace`（舊的，保留不動，不再推）。不要再另外建立其他遠端 repo。推之前確認沒有密碼、金鑰、`data/` 的內容。
+- 遠端：`origin` = `https://github.com/chu-chia/ride-trace`（**公開**，2026-11-22 建立，課程規定用 GitHub；Windows 正式機從這裡部署）。`gitlab` = `https://gitlab.com/jerry.20070419/ride-trace`（舊的，保留不動，不再推）。不要再另外建立其他遠端 repo。推之前確認沒有密碼、金鑰、`data/` 的內容。
 - **先在 Mac 給使用者看，確認後才上 Windows**（2026-11-22 使用者定的）：改動做在分支上，Mac 的 docker 跑這個分支（`web/` 是掛載的，改完重新整理就好；改 `backend/` 要重建 api），請使用者用 iPhone 開 `https://macbook-pro.tail866fc3.ts.net:8443` 看。使用者說可以才合併、推 `main`（推 `main`＝Windows 自動部署）。Mac 的 Redis 是舊資料，只能看畫面，不要拿來真的騎。
 - CI：`.github/workflows/ci.yml`（語法檢查＋`scripts/ci/smoke.py` 冒煙測試）。推到 `main` 後 Windows 只部署 CI 通過的 commit，所以推完要看 `gh run list -L1` 有沒有過；沒過就修，不要放著。
 - 技術選擇可以自己決定；產品規則（功能要不要做、畫面怎麼呈現）有疑慮再問使用者。

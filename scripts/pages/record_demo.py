@@ -5,11 +5,13 @@
 2. 模擬器用 3/14 中橫的真實軌跡（自己那條改成 demo_wei，不寫進 wei 的足跡），30 倍速跑完全程（約 10 分鐘）。
    行程成員只有機器人和 demo_wei，沒有人訂閱推播，不會推到任何手機。
 3. 無頭瀏覽器以 demo_wei 開行程頁、戰情室，記下全部 API 回應與 WebSocket 訊息；中途再開首頁、規劃頁。
-4. 以 wei 開足跡頁與回放頁（南橫 48、北宜 55），足跡只留格子等級的資料（見 sanitize）。
+4. 以 wei 開回放頁（南橫 48、北宜 55）。
+
+足跡（footprint.json）不從這裡錄，一律用 scripts/pages/make_fake_footprint.py 產生合成資料。
 
 用法（repo 根目錄，Mac 的 redis／api／worker／valhalla 要開著）：
     python3 scripts/pages/record_demo.py            # 全部重錄
-    python3 scripts/pages/record_demo.py --static   # 只重錄足跡與回放（不跑模擬器）
+    python3 scripts/pages/record_demo.py --static   # 只重錄回放（不跑模擬器）
     python3 scripts/pages/record_demo.py --live     # 只重錄即時行程（錄製期間不要重啟 api／worker）
 """
 from __future__ import annotations
@@ -39,7 +41,6 @@ PERSONA = "demo_wei"
 SRC_TRIP = "57"          # 路線、集合點從這個行程複製
 REPLAYS = ["48", "55"]   # 回放頁：南橫、北宜
 SPEED = 30
-CELL = 0.0015
 
 
 def rcli(*args) -> str:
@@ -73,44 +74,7 @@ DROP = re.compile(r"^/api/(me/device|push/|admin/|me/heat/detail)")
 POST_OK = {"/api/poi/along", "/api/routes/preview"}  # 這幾支 POST 其實是查詢，展示時要有資料
 
 
-def snap(v: float) -> float:
-    return round((int(v // CELL) + 0.5) * CELL, 6)
-
-
-def snap_lines(geo):
-    """軌跡線吸附到格子中心（約 160 m），連續重複的點合併：看起來還是線，但精度跟格子一樣、沒有時間。"""
-    def fix(line):
-        out = []
-        for lon, lat, *_ in line:
-            p = [snap(lon), snap(lat)]
-            if not out or out[-1] != p:
-                out.append(p)
-        return out
-    g = geo.get("geometry") if isinstance(geo, dict) else None
-    if g and g.get("type") == "MultiLineString":
-        g["coordinates"] = [fix(l) for l in g["coordinates"] if len(l) > 1]
-    elif g and g.get("type") == "LineString":
-        g["coordinates"] = fix(g["coordinates"])
-    return geo
-
-
-def sanitize(path: str, body):
-    if path.startswith("/api/footprint/lines"):
-        return snap_lines(body)
-    if path == "/api/footprint/summary" and isinstance(body, dict) and isinstance(body.get("days"), dict):
-        # 不露出哪幾天騎車：每個月只保留「騎了幾天、總里程」，日期改成從 1 號開始連續排，每天平均分配
-        per = {}
-        for d, km in body["days"].items():
-            n, tot = per.get(d[:6], (0, 0.0))
-            per[d[:6]] = (n + 1, tot + km)
-        days = {}
-        for m, (n, tot) in sorted(per.items()):
-            for i in range(n):
-                days[f"{m}{i + 1:02d}"] = round(tot / n, 2)
-        body["days"] = days
-        for k in ("first_ts", "last_ts"):
-            if isinstance(body.get(k), int):
-                body[k] = body[k] // 86_400_000 * 86_400_000
+def sanitize(body):
     if isinstance(body, dict):
         body.pop("device_id", None)
     return body
@@ -154,7 +118,7 @@ class Recorder:
             body = await res.json()
         except Exception:  # noqa: BLE001
             return
-        self.http[key] = {"status": res.status, "body": sanitize(u.path, body)}
+        self.http[key] = {"status": res.status, "body": sanitize(body)}
 
     def on_ws(self, ws):
         path = urllib.parse.urlsplit(ws.url).path
@@ -170,13 +134,11 @@ class Recorder:
         print(f"  寫入 {name}.json：{len(self.http)} 個 API、{sum(len(v) for v in self.ws.values())} 則 WS")
 
 
-async def open_page(ctx, path: str, rec: Recorder, wait_ms=8000, ws_too=False, actions=None):
+async def open_page(ctx, path: str, rec: Recorder, wait_ms=8000, ws_too=False):
     pg = await ctx.new_page()
     rec.attach(pg, ws_too)
     await pg.goto(BASE + path)
     await pg.wait_for_timeout(wait_ms)
-    if actions:
-        await actions(pg)
     return pg
 
 
@@ -189,14 +151,6 @@ async def ctx_for(browser, tok: str, w=1600, h=900):
 async def record_static(browser):
     tok = session_for("wei")
     ctx = await ctx_for(browser, tok)
-    rec = Recorder()
-
-    async def tabs(pg):
-        for t in ("towns", "heat", "stats"):
-            await pg.click(f'#tabs [data-t="{t}"]', force=True)
-            await pg.wait_for_timeout(4000)
-    await open_page(ctx, "/footprint", rec, 10000, actions=tabs)
-    rec.dump("footprint")  # 足跡相關的資料：足跡頁用，首頁的足跡卡片也用
     for tid in REPLAYS:
         r = Recorder()
         await open_page(ctx, f"/replay?id={tid}", r, 10000)
@@ -275,7 +229,7 @@ async def record_live(browser):
             if lst and isinstance(lst["body"], list):
                 lst["body"] += ended
             for k in [k for k in r.http if re.match(r"GET /api/(footprint|me/(heat|towns|stats|pace))", k)]:
-                del r.http[k]  # 首頁的足跡卡片用 wei 的（footprint.json），不用展示帳號的
+                del r.http[k]  # 首頁的足跡卡片用合成的 footprint.json，不用展示帳號的
         r.dump(name)
     print("等模擬器跑完…")
     while sim.poll() is None:
@@ -295,8 +249,8 @@ async def record_live(browser):
 
 async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--static", action="store_true", help="只錄足跡與回放")
-    ap.add_argument("--live", action="store_true", help="只錄即時行程（不重錄足跡與回放）")
+    ap.add_argument("--static", action="store_true", help="只錄回放")
+    ap.add_argument("--live", action="store_true", help="只錄即時行程（不重錄回放）")
     a = ap.parse_args()
     async with async_playwright() as p:
         b = await p.chromium.launch(headless=True, args=["--use-gl=angle", "--use-angle=metal"])
