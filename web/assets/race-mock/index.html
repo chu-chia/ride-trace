@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e0e14">
+<title>競速模式樣稿</title>
+<link rel="stylesheet" href="/assets/race-mock/f1.css">
+<style>
+  html{height:auto;overflow:auto} body{height:auto;overflow:visible}
+  main{max-width:720px;margin:0 auto;padding:calc(var(--sat) + 24px) 16px calc(var(--sab) + 40px)}
+  .kicker{display:flex;align-items:center;gap:8px;font:700 12px/1 var(--f1-font);color:var(--f1-mute);letter-spacing:.12em}
+  .kicker i{width:22px;height:13px;background:var(--f1-red);transform:skewX(-20deg)}
+  h1{margin:10px 0 6px;font:900 italic 32px/1.1 var(--f1-font)}
+  p{color:var(--f1-mute);font-size:14px;line-height:1.6;margin:0}
+  .seg{display:grid;grid-template-columns:1fr 1fr;background:#22222e;border-radius:9px;padding:3px;margin:20px 0 6px}
+  .seg a{text-align:center;color:#ccc;text-decoration:none;padding:9px;border-radius:7px;font:700 14px var(--f1-font)}
+  .seg a.on{background:var(--f1-red);color:#fff}
+  .list{display:grid;gap:10px;margin-top:16px}
+  .it{display:grid;grid-template-columns:44px 1fr auto;align-items:center;gap:12px;padding:14px;border-radius:10px;background:#1a1a24;color:#fff;text-decoration:none;border-left:4px solid var(--a,#555)}
+  .it .n{font:900 italic 22px var(--f1-font);color:var(--f1-mute)}
+  .it b{display:block;font-size:16px}
+  .it small{display:block;color:var(--f1-mute);font-size:13px;margin-top:3px;line-height:1.45}
+  .it em{font-style:normal;font-size:11px;color:var(--f1-mute);border:1px solid #444;border-radius:4px;padding:2px 6px;white-space:nowrap}
+  .tip{margin-top:20px;padding:12px;border-radius:10px;background:#16161f;font-size:13px;color:var(--f1-mute);line-height:1.6}
+</style>
+</head>
+<body>
+<main>
+  <div class="kicker"><i></i>M0 畫面樣稿</div>
+  <h1>騎跡 競速模式</h1>
+  <p>假資料模擬 8 人騎北宜公路（起點線 1.5 km → S1 → S2 → 終點線 25.5 km）。不接後端，只看畫面與互動。</p>
+  <div class="seg" id="seg"><a data-m="race">同時出發</a><a data-m="tt">計時賽</a></div>
+  <div class="list" id="list"></div>
+  <div class="tip">每個畫面右下角的「樣稿」可以切賽制、倍速（預設 20 倍，一場約 1.5 分鐘），或跳到其他畫面。騎士畫面的「我」是 KAI（阿凱，綠色）。HAO 會偷跑、WEI 會在 14 km 退賽，用來看罰秒和 DNF 的樣子。</div>
+</main>
+<script>
+const q = new URLSearchParams(location.search);
+const mode = q.get('mode') === 'tt' ? 'tt' : 'race';
+const to = (page, m = mode) => { const n = new URLSearchParams(q); n.set('mode', m); n.delete('t'); return `${page}?${n}`; };   // 倍速、設定頁放的點一起帶著
+document.querySelectorAll('#seg a').forEach((a) => { a.href = to('', a.dataset.m); a.classList.toggle('on', a.dataset.m === mode); });
+const items = [
+  ['setup.html', '競速設定', '規劃頁多出的設定：一般／競速、賽制、在地圖上放起點線、計時點、終點線、偷跑罰秒', '手機・電腦', '#888'],
+  ['rider.html', '騎士手機', '騎乘中：名次、計時、前後車差距、時速、分段紫綠黃、小排名塔；起跑五燈、計時賽等待、完賽', '手機', 'var(--f1-green)'],
+  ['war.html', '戰情室', 'F1 轉播風格：排名塔（INT／GAP 切換、超車滑動）、賽道進度、分段計時表、事件流、跟拍', '電腦・手機', 'var(--f1-purple)'],
+  ['result.html', '比賽成績', '頒獎台、各分段最快、超車王、完整成績（含罰秒、DNF）', '手機・電腦', 'var(--f1-yellow)'],
+];
+document.getElementById('list').innerHTML = items.map(([h, t, d, dev, c], i) => `<a class="it" style="--a:${c}" href="${to(h)}"><span class="n">${i + 1}</span><span><b>${t}</b><small>${d}</small></span><em>${dev}</em></a>`).join('');
+</script>
+</body>
+</html>

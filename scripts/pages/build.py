@@ -45,7 +45,7 @@ def build(base: str):
     # 騎跡展示版
     dst = OUT / "app"
     for src in WEB.rglob("*"):
-        if src.is_dir() or src.name in ("deployed.json",) or src.name.startswith("."):
+        if src.is_dir() or src.name in ("deployed.json",) or src.name.startswith(".") or "race-mock" in src.parts:  # race-mock：競速樣稿，還沒定案，不放報告網頁
             continue
         out = dst / src.relative_to(WEB)
         out.parent.mkdir(parents=True, exist_ok=True)

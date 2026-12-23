@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e0e14">
+<title>比賽成績｜競速樣稿</title>
+<link rel="stylesheet" href="/assets/race-mock/f1.css">
+<style>
+  html{height:auto;overflow:auto} body{height:auto;overflow:visible}
+  main{max-width:880px;margin:0 auto;padding:calc(var(--sat) + 18px) 16px calc(var(--sab) + 80px)}
+  .top{display:flex;align-items:center;gap:10px}
+  .top a{color:#fff;text-decoration:none;font-size:22px;width:36px;height:36px;display:grid;place-items:center;border-radius:50%;background:#22222e}
+  .kicker{display:flex;align-items:center;gap:8px;margin-top:18px;font:700 12px/1 var(--f1-font);color:var(--f1-mute);letter-spacing:.1em}
+  .kicker i{width:20px;height:12px;background:var(--f1-red);transform:skewX(-20deg)}
+  h1{margin:8px 0 4px;font:900 italic 30px/1.1 var(--f1-font)}
+  .meta{color:var(--f1-mute);font-size:14px}
+  /* 頒獎台 */
+  .podium{display:grid;grid-template-columns:1fr 1fr 1fr;align-items:end;gap:10px;margin:28px 0 8px}
+  .pd{text-align:center}
+  .pd .av{width:64px;height:64px;margin:0 auto 8px;border-radius:50%;background:var(--c);display:grid;place-items:center;font:900 italic 22px var(--f1-font);color:#000;border:3px solid #fff;box-shadow:0 0 24px color-mix(in srgb,var(--c) 60%,transparent)}
+  .pd.p1 .av{width:82px;height:82px;font-size:28px}
+  .pd .nm{font:800 italic 17px/1.1 var(--f1-font)}
+  .pd .tm{font:700 14px/1.4 var(--f1-font);color:var(--f1-mute)}
+  .pd .blk{margin-top:10px;border-radius:6px 6px 0 0;display:grid;place-items:start center;padding-top:10px;font:900 italic 34px/1 var(--f1-font);background:linear-gradient(#2c2c3a,#1a1a24);border-top:4px solid var(--m)}
+  .pd.p1 .blk{height:130px;--m:#ffd400}
+  .pd.p2 .blk{height:96px;--m:#c9ccd6}
+  .pd.p3 .blk{height:72px;--m:#d08a4a}
+  /* 成績表 */
+  .card{margin-top:24px;background:var(--f1-panel);border-radius:8px;overflow:hidden}
+  .card .tower-head{display:flex;justify-content:space-between}
+  .tbl{width:100%;border-collapse:collapse;font-size:14px}
+  .tbl th{font:700 10px/1 var(--f1-font);color:var(--f1-dim);letter-spacing:.06em;text-align:right;padding:9px 8px}
+  .tbl td{padding:9px 8px;text-align:right;border-top:1px solid var(--f1-line);white-space:nowrap}
+  .tbl th:nth-child(-n+2),.tbl td:nth-child(-n+2){text-align:left}
+  .tbl td.pos{font:800 16px var(--f1-font);width:34px}
+  .tbl .who{display:flex;align-items:center;gap:8px}
+  .tbl .who i{width:4px;height:20px;background:var(--c)}
+  .tbl .who b{font:800 italic 15px var(--f1-font)}
+  .tbl .who span:not(.badge){color:var(--f1-mute);font-size:12px}
+  .tbl td.p{color:var(--f1-purple);font-weight:800} .tbl td.g{color:var(--f1-green)} .tbl td.y{color:var(--f1-yellow)}
+  .tbl tr.me td{background:rgba(255,255,255,.07)}
+  .tbl .tot{font-weight:800}
+  .scroll{overflow-x:auto}
+  .awards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:14px}
+  .aw{background:var(--f1-panel);border-radius:8px;padding:12px;border-left:4px solid var(--a)}
+  .aw label{font:700 11px/1 var(--f1-font);color:var(--f1-mute);letter-spacing:.06em}
+  .aw b{display:block;margin-top:6px;font:800 italic 17px var(--f1-font)}
+  .aw span{font-size:13px;color:var(--f1-mute)}
+  .tbl .detail td{padding:0 8px 12px;border-top:0;text-align:left}
+  .tbl .detail div{display:flex;flex-wrap:wrap;gap:6px 16px;padding-left:34px;font-size:13px}
+  .tbl .detail .p{color:var(--f1-purple);font-weight:800} .tbl .detail .g{color:var(--f1-green)} .tbl .detail .y{color:var(--f1-yellow)}
+  .note .tap{display:none}
+  .note{margin-top:14px;color:var(--f1-mute);font-size:12px;line-height:1.6}
+  /* 手機：成績表只留名次、車手、總時間、差距；分段點列展開 */
+  @media (max-width:600px){
+    .tbl .sx{display:none}
+    .tbl tr[data-i]{cursor:pointer}
+    .note .tap{display:inline}
+    .pd .av{width:52px;height:52px;font-size:18px}
+    .pd.p1 .av{width:66px;height:66px;font-size:22px}
+    .pd .nm{font-size:15px}
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><a id="back" href="index.html" aria-label="返回">‹</a></div>
+  <div class="kicker"><i></i><span id="kick">RACE RESULT</span></div>
+  <h1 id="title"></h1>
+  <div class="meta" id="meta"></div>
+  <div class="podium" id="podium"></div>
+  <div class="awards" id="awards"></div>
+  <div class="card">
+    <div class="tower-head"><span class="f1-title">完整成績</span></div>
+    <div class="scroll"><table class="tbl" id="tbl"></table></div>
+  </div>
+  <p class="note"><span class="tap">點一列看分段時間。</span>分段顏色：紫＝該分段全場最快、綠＝比該分段平均快、黃＝比平均慢。偷跑的成績已加罰秒。</p>
+</main>
+<script type="module">
+import { createSim, mockBar, link, MARKS, SECTORS, fmtClock, MODE, RACE_NAME, PENALTY } from '/assets/race-mock/sim.js';
+const $ = (s) => document.querySelector(s);
+const sim = createSim();
+sim.runToEnd();
+mockBar();
+$('#back').href = link('index.html');
+const st = sim.standings();
+const fin = st.filter((x) => x.r.total != null);
+const lead = fin[0].r;
+$('#title').textContent = `${RACE_NAME}${MODE === 'race' ? ' 爬坡賽' : ' 計時賽'}`;
+$('#kick').textContent = MODE === 'race' ? 'RACE RESULT・同時出發' : 'TIME TRIAL・計時賽';
+$('#meta').textContent = `${(MARKS.at(-1).km - MARKS[0].km).toFixed(1)} km・${SECTORS} 個分段・${sim.riders.length} 人參賽・${fin.length} 人完賽`;
+
+const order = [fin[1], fin[0], fin[2]];
+$('#podium').innerHTML = order.map((x, i) => {
+  const p = [2, 1, 3][i];
+  return `<div class="pd p${p}" style="--c:${x.r.c}"><div class="av">${x.r.t[0]}</div><div class="nm">${x.r.n}</div><div class="tm num">${p === 1 ? fmtClock(x.r.total) : '+' + (x.r.total - lead.total).toFixed(1)}</div><div class="blk">${p}</div></div>`;
+}).join('');
+
+// 獎項：各分段最快、超車最多
+const fastest = Array.from({ length: SECTORS }, (_, s) => sim.riders.filter((r) => r.splits[s] != null).sort((a, b) => a.splits[s] - b.splits[s])[0]);
+const topOv = sim.riders.filter((r) => r.ovt).sort((a, b) => b.ovt - a.ovt)[0];
+$('#awards').innerHTML = fastest.map((r, s) => `<div class="aw" style="--a:var(--f1-purple)"><label>S${s + 1} 最快</label><b style="color:${r.c}">${r.n}</b><span class="num">${fmtClock(r.splits[s])}</span></div>`).join('')
+  + (MODE === 'race' && topOv ? `<div class="aw" style="--a:var(--f1-green)"><label>超車王</label><b style="color:${topOv.c}">${topOv.n}</b><span>超車 ${topOv.ovt} 次</span></div>` : '');
+
+$('#tbl').innerHTML = `<tr><th>POS</th><th>車手</th>${Array.from({ length: SECTORS }, (_, s) => `<th class="sx">S${s + 1}</th>`).join('')}<th>總時間</th><th>差距</th></tr>`
+  + st.map((x, i) => {
+    const r = x.r;
+    const pen = r.penalty ? ` <span class="badge pen">+${PENALTY}</span>` : '';
+    return `<tr class="${r.me ? 'me' : ''}" data-i="${i}"><td class="pos num">${r.dnf ? '—' : i + 1}</td>
+      <td><div class="who" style="--c:${r.c}"><i></i><b>${r.t}</b><span>${r.n}</span>${pen}</div></td>
+      ${r.splits.map((v, s) => `<td class="sx num ${v == null ? '' : sim.sectorColor(s, v)}">${v == null ? '—' : fmtClock(v)}</td>`).join('')}
+      <td class="num tot">${r.dnf ? '<span class="badge dnf">DNF</span>' : fmtClock(r.total)}</td>
+      <td class="num">${r.dnf ? `${(r.km - MARKS[0].km).toFixed(1)} km 退賽` : i === 0 ? '—' : '+' + (r.total - lead.total).toFixed(1)}</td></tr>
+    <tr class="detail" data-d="${i}" hidden><td colspan="${4 + SECTORS}"><div class="num">${r.splits.map((v, s) => `<span>S${s + 1} <span class="${v == null ? '' : sim.sectorColor(s, v)}">${v == null ? '—' : fmtClock(v)}</span></span>`).join('')}</div></td></tr>`;
+  }).join('');
+// 手機的表格放不下分段：點一列展開
+const small = matchMedia('(max-width:600px)');
+$('#tbl').onclick = (e) => { const row = e.target.closest('tr[data-i]'); if (row && small.matches) { const d = $(`#tbl [data-d="${row.dataset.i}"]`); d.hidden = !d.hidden; } };
+small.addEventListener('change', () => document.querySelectorAll('#tbl .detail').forEach((d) => { d.hidden = true; }));
+</script>
+</body>
+</html>

@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0e0e14">
+<title>競速設定｜競速樣稿</title>
+<link rel="stylesheet" href="/vendor/maplibre-gl-5.24.0/maplibre-gl.css">
+<link rel="stylesheet" href="/assets/race-mock/f1.css">
+<style>
+  #map{bottom:52vh}
+  .panel{position:fixed;left:0;right:0;bottom:0;height:54vh;z-index:3;background:#121219;border-radius:16px 16px 0 0;overflow:auto;padding:14px 16px calc(var(--sab) + 90px);box-shadow:0 -10px 30px rgba(0,0,0,.5)}
+  .grip{width:38px;height:5px;border-radius:3px;background:#444;margin:0 auto 12px}
+  h2{margin:0 0 2px;font:900 italic 22px/1.2 var(--f1-font)}
+  .sub{color:var(--f1-mute);font-size:13px;margin-bottom:14px}
+  .lbl{font:700 11px/1 var(--f1-font);color:var(--f1-mute);letter-spacing:.08em;margin:18px 0 8px}
+  .seg{display:grid;grid-template-columns:1fr 1fr;background:#22222e;border-radius:9px;padding:3px}
+  .seg button{background:none;border:0;color:#ccc;padding:9px;border-radius:7px;font:700 14px var(--f1-font)}
+  .seg button.on{background:#fff;color:#000}
+  .seg button.on.race{background:var(--f1-red);color:#fff}
+  .modes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .mcard{text-align:left;background:#1c1c27;border:2px solid transparent;border-radius:10px;padding:11px;color:#fff;font:inherit}
+  .mcard b{display:block;font:800 italic 16px/1.2 var(--f1-font)}
+  .mcard span{display:block;margin-top:4px;font-size:12px;line-height:1.45;color:var(--f1-mute)}
+  .mcard.on{border-color:var(--f1-red);background:#24151a}
+  .marks{background:#1c1c27;border-radius:10px;overflow:hidden}
+  .mk{display:grid;grid-template-columns:62px 1fr auto auto;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--f1-line)}
+  .mk:last-child{border-bottom:0}
+  .mk .tag{font:800 italic 12px/1 var(--f1-font);padding:5px 0;text-align:center;border-radius:3px;background:#15151e;border:1px solid rgba(255,255,255,.3)}
+  .mk .tag.start{background:var(--f1-red);border-color:var(--f1-red)}
+  .mk .tag.finish{background:repeating-conic-gradient(#000 0 25%,#fff 0 50%) 0 0/8px 8px;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000}
+  .mk .info b{font-size:14px}
+  .mk .info small{display:block;color:var(--f1-mute);font-size:12px;margin-top:2px}
+  .mk button{background:#2a2a36;border:0;color:#fff;border-radius:6px;padding:6px 9px;font:600 12px var(--f1-font)}
+  .mk button.del{color:#ff6b6b}
+  .mk.picking{background:rgba(225,6,0,.15)}
+  .add{width:100%;margin-top:8px;background:none;border:1px dashed rgba(255,255,255,.3);color:#fff;border-radius:10px;padding:11px;font:600 14px var(--f1-font)}
+  .row{display:flex;align-items:center;justify-content:space-between;background:#1c1c27;border-radius:10px;padding:12px}
+  .row small{display:block;color:var(--f1-mute);font-size:12px;margin-top:3px}
+  .step{display:flex;align-items:center;gap:10px}
+  .step button{width:32px;height:32px;border-radius:50%;border:0;background:#2a2a36;color:#fff;font-size:18px}
+  .step b{min-width:52px;text-align:center;font:800 18px var(--f1-font)}
+  .secsum{display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:6px}
+  .secsum div{background:#1c1c27;border-radius:8px;padding:8px 10px}
+  .secsum label{font:800 italic 12px var(--f1-font);color:var(--f1-mute)}
+  .secsum b{display:block;font:700 15px var(--f1-font);margin-top:2px}
+  .gps{margin-top:16px;padding:11px 12px;border-radius:10px;background:#1a1d14;border-left:4px solid var(--f1-green);font-size:13px;line-height:1.5;color:#cfd8c4}
+  .cta{position:fixed;left:0;right:0;bottom:0;z-index:4;padding:12px 16px calc(var(--sab) + 12px);background:linear-gradient(rgba(18,18,25,0),#121219 35%)}
+  .cta button{width:100%;padding:14px;border:0;border-radius:10px;background:var(--f1-red);color:#fff;font:800 italic 17px var(--f1-font)}
+  #hint{position:fixed;left:50%;top:calc(var(--sat) + 60px);transform:translateX(-50%);z-index:5;background:var(--f1-red);padding:9px 14px;border-radius:999px;font:700 13px var(--f1-font);white-space:nowrap}
+  #hint[hidden]{display:none}
+  .back{position:fixed;left:12px;top:calc(var(--sat) + 12px);z-index:4;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:rgba(0,0,0,.6);color:#fff;text-decoration:none;font-size:22px}
+  .mockbar{bottom:auto;top:calc(var(--sat) + 14px)}
+  .mb-panel{bottom:auto;top:44px}
+  @media (min-width:900px){
+    #map{bottom:0;right:420px}
+    .panel{left:auto;width:420px;height:auto;top:0;border-radius:0;padding-top:calc(var(--sat) + 20px)}
+    .cta{left:auto;width:420px}
+    .grip{display:none}
+    #hint{left:calc(50% - 210px)}
+    .mockbar{right:432px}
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<a class="back" id="back" href="index.html" aria-label="返回">‹</a>
+<div id="hint" hidden></div>
+<div class="panel">
+  <div class="grip"></div>
+  <h2>北宜公路</h2>
+  <div class="sub">新店 → 頭城・路線 66 km（已規劃）</div>
+
+  <div class="lbl">行程類型</div>
+  <div class="seg" id="kind"><button data-k="normal">一般騎乘</button><button class="on race" data-k="race">競速</button></div>
+
+  <div id="raceOpts">
+    <div class="lbl">賽制</div>
+    <div class="modes" id="modes">
+      <button class="mcard" data-m="race"><b>同時出發</b><span>在起點集合，五燈熄滅一起開始。偷跑會加罰秒。先過終點的贏。</span></button>
+      <button class="mcard" data-m="tt"><b>計時賽</b><span>各自通過起點線開始計時，不用一起出發。比總時間。</span></button>
+    </div>
+
+    <div class="lbl">起點、計時點、終點（點「移動」再點地圖上的路線）</div>
+    <div class="marks" id="marks"></div>
+    <button class="add" id="add">＋ 新增計時點</button>
+
+    <div class="lbl">分段距離</div>
+    <div class="secsum" id="secsum"></div>
+
+    <div id="penBox">
+      <div class="lbl">偷跑</div>
+      <div class="row"><div>偷跑罰秒<small>燈滅前越過起點線，成績加上</small></div><div class="step"><button id="penM">−</button><b class="num" id="pen">10 秒</b><button id="penP">＋</button></div></div>
+    </div>
+
+    <div class="gps">比賽中定位改成每秒回報一次（平常 2.5 秒），完賽後恢復。用 Traccar Client 的人請把回報間隔改成 1 秒。</div>
+  </div>
+</div>
+<div class="cta"><button id="go">建立競速行程</button></div>
+
+<script src="/vendor/maplibre-gl-5.24.0/maplibre-gl.js"></script>
+<script type="module">
+import { raceMap, mockBar, link, MARKS, MAX_MARKS, PENALTY, coordAt, nearestKm, routeSlice, routeTotal, MODE } from '/assets/race-mock/sim.js';
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const { map, markEls } = raceMap($('#map'), { zoom: 10.6, center: coordAt(14) });
+markEls.forEach((m) => m.remove());
+mockBar();
+const wide = matchMedia('(min-width:900px)').matches;
+map.once('load', () => {
+  const pts = [0, 8, 16, 24, 32].map(coordAt);
+  map.fitBounds(pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0])), { padding: 50, duration: 0 });
+});
+
+let marks = MARKS.map((m) => ({ ...m }));
+let mode = MODE, pen = PENALTY, picking = null, kind = 'race', warnT;
+const MIN_GAP = 0.2;   // 兩個點至少隔 200 m，不然分段計時沒有意義
+$('#back').href = link('index.html');
+function warn(text) { const h = $('#hint'); h.textContent = text; h.hidden = false; clearTimeout(warnT); warnT = setTimeout(render, 2200); }
+const markers = [];
+const label = (m, i) => i === 0 ? 'START' : i === marks.length - 1 ? 'FINISH' : `S${i}`;
+function render() {
+  clearTimeout(warnT);
+  marks.sort((a, b) => a.km - b.km);
+  $('#marks').innerHTML = marks.map((m, i) => {
+    const cls = i === 0 ? 'start' : i === marks.length - 1 ? 'finish' : '';
+    const nm = i === 0 ? '起點線' : i === marks.length - 1 ? '終點線' : `計時點 S${i}`;
+    const where = i === marks.length - 1 && Math.abs(m.km - routeTotal()) < 0.05 ? '路線終點' : `路線第 ${m.km.toFixed(1)} km`;
+    return `<div class="mk ${picking === m ? 'picking' : ''}"><span class="tag ${cls}">${label(m, i)}</span><div class="info"><b>${nm}</b><small>${where}</small></div>
+      <button data-i="${i}" class="mv">${picking === m ? '點地圖…' : '移動'}</button>${cls ? '<span></span>' : `<button class="del" data-i="${i}">刪除</button>`}</div>`;
+  }).join('');
+  $('#secsum').innerHTML = marks.slice(1).map((m, i) => `<div><label>S${i + 1}</label><b class="num">${(m.km - marks[i].km).toFixed(1)} km</b></div>`).join('')
+    + `<div><label>全程</label><b class="num">${(marks.at(-1).km - marks[0].km).toFixed(1)} km</b></div>`;
+  $('#add').hidden = marks.length >= MAX_MARKS && !picking?.isNew;
+  $('#add').textContent = picking?.isNew ? '取消新增' : '＋ 新增計時點';
+  $$('#modes .mcard').forEach((b) => b.classList.toggle('on', b.dataset.m === mode));
+  $('#penBox').hidden = mode !== 'race';
+  $('#pen').textContent = `${pen} 秒`;
+  $('#raceOpts').hidden = kind !== 'race';
+  $('#go').textContent = kind === 'race' ? '建立競速行程' : '建立行程';
+  $$('#kind button').forEach((b) => b.classList.toggle('on', b.dataset.k === kind));
+  $('#hint').hidden = !picking;
+  if (picking) $('#hint').textContent = picking.isNew ? '點路線上的位置放新的計時點' : '點路線上的位置移動這個點';
+  markers.splice(0).forEach((m) => m.remove());
+  if (kind !== 'race') { setCourse(0, 0); return; }
+  marks.forEach((m, i) => {
+    const e = document.createElement('div');
+    e.className = `rm-mark ${i === 0 ? 'start' : i === marks.length - 1 ? 'finish' : 'sector'}`;
+    e.innerHTML = `<span>${label(m, i)}</span>`;
+    markers.push(new maplibregl.Marker({ element: e, anchor: 'bottom' }).setLngLat(coordAt(m.km)).addTo(map));
+  });
+  setCourse(marks[0].km, marks.at(-1).km);
+}
+function setCourse(a, b) {
+  const src = map.getSource('rm-course');
+  if (src) src.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: b > a ? routeSlice(a, b) : [coordAt(0), coordAt(0)] } });
+  else map.once('idle', () => setCourse(a, b));
+}
+$('#marks').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const m = marks[b.dataset.i];
+  if (b.classList.contains('del')) { marks.splice(b.dataset.i, 1); if (picking === m) picking = null; }
+  else picking = picking === m ? null : m;
+  render();
+};
+$('#add').onclick = () => { picking = picking?.isNew ? null : { name: 'S', km: null, isNew: true }; render(); };
+$('#modes').onclick = (e) => { const b = e.target.closest('.mcard'); if (b) { mode = b.dataset.m; render(); } };
+$('#kind').onclick = (e) => { const b = e.target.closest('button'); if (b) { kind = b.dataset.k; picking = null; render(); } };
+$('#penM').onclick = () => { pen = Math.max(0, pen - 5); render(); };
+$('#penP').onclick = () => { pen = Math.min(60, pen + 5); render(); };
+$('#go').onclick = () => {
+  if (kind !== 'race') { warn('一般騎乘照現有流程，樣稿只做競速'); return; }
+  location.href = link('rider.html', { mode, pen, marks: marks.map((m) => m.km.toFixed(2)).join(',') });
+};
+map.on('click', (e) => {
+  if (!picking) return;
+  const km = nearestKm([e.lngLat.lng, e.lngLat.lat]);
+  const at = map.project(coordAt(km));
+  if (Math.hypot(at.x - e.point.x, at.y - e.point.y) > 40) { warn('離路線太遠，請點在路線上'); return; }
+  // 起點、計時點、終點的前後順序不能被移動打亂；新的計時點只能放在起點和終點之間
+  const i = marks.indexOf(picking);
+  const lo = picking.isNew ? marks[0].km : i > 0 ? marks[i - 1].km : -MIN_GAP;
+  const hi = picking.isNew ? marks.at(-1).km : i < marks.length - 1 ? marks[i + 1].km : routeTotal() + MIN_GAP;
+  if (km < lo + MIN_GAP || km > hi - MIN_GAP) { warn(picking.isNew ? '計時點要放在起點線和終點線之間' : '不能超過前後的點（至少隔 200 m）'); return; }
+  if (picking.isNew && marks.some((m) => Math.abs(m.km - km) < MIN_GAP)) { warn('跟其他點太近（至少隔 200 m）'); return; }
+  if (picking.isNew) { delete picking.isNew; picking.km = km; marks.push(picking); } else picking.km = km;
+  picking = null;
+  render();
+});
+render();
+</script>
+</body>
+</html>
