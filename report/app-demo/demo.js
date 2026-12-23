@@ -153,6 +153,7 @@
     const fx = await ready;
     if (u.pathname === '/api/footprint/import' && method === 'POST') { importAt = Date.now(); return json({ job: 'demo' }); }
     if (u.pathname === '/api/footprint/imports/demo') return json(importJob());
+    if (/^\/api\/trips\/\d+\/race$/.test(u.pathname)) return json({ race: null, rows: [], best: {}, now: Date.now() });   // 錄好的行程沒有設競速
     if (u.pathname === '/api/footprint/imports') return json({ imports: importAt ? [importJob()] : [] });
     if (method === 'POST' && (u.pathname === '/api/poi/along' || u.pathname === '/api/routes/preview')) {
       let kind = '';

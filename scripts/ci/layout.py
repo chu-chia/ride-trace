@@ -2,10 +2,12 @@
 每項檢查對應一個修過的 commit，改版面後跑一次，確認沒有改回去。
 
 前置：api 要開著（臨時環境見最新 handoff「臨時環境」），本機要有 Playwright（python3 -m pip install playwright）。
-用法：python3 scripts/ci/layout.py [http://127.0.0.1:8759]
+用法：python3 scripts/ci/layout.py [http://127.0.0.1:8759] [trip|race]   第二個參數只跑一半（可以兩半同時跑），不給就全跑
+沒有 Playwright 內建的瀏覽器時，用 CHROME_CHANNEL=chrome 改用電腦上的 Chrome
 會註冊一個 lay 開頭的測試帳號、建一團進行中的行程；跑完把行程結束。
 """
 import json
+import os
 import sys
 import time
 import urllib.request
@@ -13,6 +15,7 @@ import urllib.request
 from playwright.sync_api import sync_playwright
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8759"
+PART = sys.argv[2] if len(sys.argv) > 2 else ""
 FAILS: list[str] = []
 
 
@@ -50,22 +53,85 @@ def setup():
     return user, tok, tid
 
 
-def open_trip(pw, tok, tid, w, h, *, mobile, landscape=False, safe=None):
-    b = pw.chromium.launch()
+def setup_race(tok):
+    """競速行程（同時出發、還沒起跑）。需要本機 Valhalla 算路線，沒開就回 None 跳過"""
+    tid = call("POST", "/api/trips", {"name": "[測試] 競速版面"}, tok)["id"]
+    try:
+        call("PUT", f"/api/trips/{tid}/route", {"vehicle": "scooter", "points": [
+            {"lat": 25.1180, "lon": 121.5353, "name": "起"}, {"lat": 25.1395, "lon": 121.5995, "name": "終"}]}, tok)
+    except OSError as e:
+        print(f"  略過競速版面：算不出路線（{e}）")
+        return None
+    call("PUT", f"/api/trips/{tid}/race", {"mode": "race", "penalty_s": 10, "marks": [
+        {"name": "", "km": 0.3}, {"name": "", "km": 1.0}, {"name": "", "km": 2.0}]}, tok)
+    return tid
+
+
+def open_trip(pw, tok, tid, w, h, *, mobile, landscape=False, safe=None, path="/trip"):
+    b = pw.chromium.launch(channel=os.getenv("CHROME_CHANNEL") or None)
     ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2, is_mobile=mobile, has_touch=mobile)
     ctx.add_cookies([{"name": "qiji_session", "value": tok, "url": BASE}])
     page = ctx.new_page()
     if safe:
         cdp = ctx.new_cdp_session(page)
         cdp.send("Emulation.setSafeAreaInsetsOverride", {"insets": safe})
-    page.goto(f"{BASE}/trip?id={tid}", wait_until="domcontentloaded")
-    page.wait_for_function("() => document.querySelector('#quickTeam')?.textContent !== '載入中'", timeout=20000)
+    page.goto(f"{BASE}{path}?id={tid}", wait_until="domcontentloaded")
+    page.wait_for_function("() => document.querySelector('#quickTeam') ? document.querySelector('#quickTeam').textContent !== '載入中' : !['load', undefined].includes(document.body.dataset.view)", timeout=20000)
     page.wait_for_timeout(1200)
     return b, page
 
 
+def check_race(pw, tok, tid):
+    """競速頁與導航上的比賽資訊：不溢出、互不遮住、能切傾斜、拖地圖會暫離"""
+    wide = "() => document.documentElement.scrollWidth - innerWidth"
+    for w, h, mobile in ((390, 844, True), (844, 390, True), (1440, 900, False)):
+        print(f"競速頁 {w}×{h}")
+        b, page = open_trip(pw, tok, tid, w, h, mobile=mobile, path="/race")
+        check("設定畫面沒有橫向溢出", page.evaluate("() => document.body.dataset.view") == "setup" and page.evaluate(wide) <= 0, page.evaluate(wide))
+        b.close()
+    call("POST", f"/api/trips/{tid}/start", {}, tok)
+    b, page = open_trip(pw, tok, tid, 1440, 900, mobile=False, path="/race")
+    page.wait_for_timeout(1500)
+    before = page.evaluate("() => Math.round(qijiRacePage.map.getPitch())")
+    page.evaluate("() => document.querySelector('#bTilt').click()")
+    page.wait_for_timeout(1200)
+    after = page.evaluate("() => Math.round(qijiRacePage.map.getPitch())")
+    check("傾斜鈕能切換平面和傾斜", (before == 0) != (after == 0), {"before": before, "after": after})
+    page.mouse.move(720, 450)
+    page.mouse.down()
+    page.mouse.move(560, 520, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    check("拖地圖後暫離跟拍", page.evaluate("() => !!qijiRacePage.cam.away"))
+    b.close()
+    for w, h in ((390, 844), (844, 390)):
+        print(f"導航中的競速資訊 {w}×{h}")
+        b, page = open_trip(pw, tok, tid, w, h, mobile=True, path="/nav")
+        page.wait_for_selector("#rhTop", state="visible", timeout=10000)
+        page.wait_for_timeout(1500)
+        box = {s: page.evaluate(RECT, s) for s in ("#nvTurn", "#rhTop", "#rhMini", ".tools", "#nvSheet")}
+        for a, c in (("#nvTurn", "#rhTop"), ("#rhTop", "#rhMini"), ("#rhTop", ".tools"), ("#rhMini", ".tools"), ("#rhMini", "#nvSheet")):
+            check(f"{a} 和 {c} 不重疊", not overlap(box[a], box[c]), {a: box[a], c: box[c]})
+        check("沒有橫向溢出", page.evaluate(wide) <= 0, page.evaluate(wide))
+        b.close()
+
+
 def main():
     _, tok, tid = setup()
+    if PART != "race":
+        check_trip(tok, tid)
+    call("POST", f"/api/trips/{tid}/end", {}, tok)
+    rid = setup_race(tok) if PART != "trip" else None
+    if rid:
+        with sync_playwright() as pw:
+            check_race(pw, tok, rid)
+        call("POST", f"/api/trips/{rid}/end", {}, tok)
+    if FAILS:
+        sys.exit(f"{len(FAILS)} 項失敗：" + "、".join(FAILS))
+    print("全部通過")
+
+
+def check_trip(tok, tid):
     with sync_playwright() as pw:
         print("手機直向 390×844")
         b, page = open_trip(pw, tok, tid, 390, 844, mobile=True)
@@ -99,11 +165,6 @@ def main():
             mid = (p["x"] + p["width"] + 1440) / 2
             check("提示在地圖區置中（5e62edc）", abs(t["x"] + t["width"] / 2 - mid) <= 40, {"center": t["x"] + t["width"] / 2, "want": mid})
         b.close()
-
-    call("POST", f"/api/trips/{tid}/end", {}, tok)
-    if FAILS:
-        sys.exit(f"{len(FAILS)} 項失敗：" + "、".join(FAILS))
-    print("全部通過")
 
 
 if __name__ == "__main__":

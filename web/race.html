@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="dark"><!-- 競速頁固定深色（轉播風格） -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<meta name="theme-color" content="#0e0e14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<title>競速｜騎跡 RideTrace</title>
+<link rel="stylesheet" href="/vendor/maplibre-gl-5.24.0/maplibre-gl.css">
+<link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="/assets/edges.css">
+<link rel="stylesheet" href="/assets/race.css">
+<link rel="stylesheet" href="/assets/race-page.css">
+</head>
+<body data-view="load">
+<div class="mapwrap"><div id="map" role="region" aria-label="地圖"></div></div>
+<div class="nv-edges" id="edges"></div>
+
+<header class="rp-head">
+  <a class="icon-btn" id="back" href="/" data-back data-icon="back" aria-label="返回"></a>
+  <div class="ti"><h1 id="name">競速</h1><span id="mode"></span></div>
+  <div class="st lead"><span id="leadT"></span><b class="num" id="lead"></b></div>
+  <div class="st"><span id="clockT"></span><b class="num" id="clock"></b></div>
+</header>
+<div class="tools" role="toolbar" aria-label="地圖工具">
+  <button class="tool glass" id="bAll" data-icon="team" aria-pressed="false">全賽道</button>
+  <button class="tool glass" id="bTilt" data-icon="tilt" aria-pressed="true">傾斜</button>
+  <button class="tool glass" id="b3d" data-icon="cube" aria-pressed="false">3D</button>
+  <button class="tool glass" id="bStyle" data-icon="layers">深色</button>
+</div>
+
+<!-- 比賽中 -->
+<div class="rp-course live-only"><div class="r-strip" id="course" aria-hidden="true"></div></div>
+<div class="r-tower live-only" id="tower">
+  <div class="tw-head" id="towerHead"><span class="r-title">排名</span><div class="sw" id="sw" role="group" aria-label="差距跟誰比"><button type="button" data-k="int" aria-pressed="true">前車</button><button type="button" data-k="gap" aria-pressed="false">第一名</button></div></div>
+  <div id="rows"></div>
+</div>
+<button class="rp-pill live-only" id="follow" type="button" hidden></button>
+<div class="rp-center live-only" id="center" hidden><div class="r-lights" id="lights"><i></i><i></i><i></i><i></i><i></i></div><p id="centerT"></p></div>
+
+<!-- 側欄（電腦右側、手機底部抽屜）：設定、分段與事件、成績共用同一塊 -->
+<main class="rp-panel" id="panel" aria-label="競速面板">
+  <button class="handle" type="button" aria-label="展開或收合"></button>
+  <div class="tabs live-only" id="tabs"><div class="seg"><button class="on" type="button" data-t="sec">分段計時</button><button type="button" data-t="ev">事件</button></div></div>
+  <div class="body" id="body"></div>
+  <div class="foot" id="foot"></div>
+</main>
+
+<script src="/vendor/maplibre-gl-5.24.0/maplibre-gl.js"></script>
+<script type="module" src="/assets/race.js"></script>
+</body>
+</html>

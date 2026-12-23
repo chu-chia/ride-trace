@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB, REPORT, OUT = ROOT / "web", ROOT / "report", ROOT / "_site"
-PAGES = "trip|replay|plan|war|footprint|settings|about|login|admin"
+PAGES = "trip|race|replay|plan|war|footprint|settings|about|login|admin"
 TEXT = {".html", ".js", ".css", ".webmanifest"}
 
 
@@ -45,7 +45,7 @@ def build(base: str):
     # 騎跡展示版
     dst = OUT / "app"
     for src in WEB.rglob("*"):
-        if src.is_dir() or src.name in ("deployed.json",) or src.name.startswith(".") or "race-mock" in src.parts:  # race-mock：競速樣稿，還沒定案，不放報告網頁
+        if src.is_dir() or src.name in ("deployed.json",) or src.name.startswith("."):
             continue
         out = dst / src.relative_to(WEB)
         out.parent.mkdir(parents=True, exist_ok=True)

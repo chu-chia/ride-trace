@@ -40,7 +40,7 @@ for _ in range(60):  # 等 api 起來
 else:
     sys.exit("失敗：api 2 分鐘內沒有就緒")
 
-for page in ("/", "/login", "/settings", "/assets/app.css", "/assets/common.js"):
+for page in ("/", "/login", "/settings", "/race", "/assets/app.css", "/assets/common.js"):
     call("GET", page)
 
 user = f"ci{int(time.time()) % 100000}"
@@ -57,6 +57,9 @@ for i in range(3):
     if str(res.get("trip")) != str(tid):
         sys.exit(f"失敗：回報位置沒有進行程 {tid}：{res}")
 call("GET", f"/api/trips/{tid}")
+if call("GET", f"/api/trips/{tid}/race")["race"] is not None:   # 沒設競速的行程：讀得到、內容是空的
+    sys.exit("失敗：一般行程不應該有競速設定")
+call("POST", f"/api/trips/{tid}/race/go", {}, expect=409)
 call("POST", f"/api/trips/{tid}/end", {})
 
 # 匯入足跡：比剛剛即時回報還舊的 GPX（要走合併重建），worker 處理完應該新增 20 點；同一份再傳一次應該全部算重複
