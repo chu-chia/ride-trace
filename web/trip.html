@@ -262,12 +262,13 @@
     </section>
     <section class="moreSection" data-more="report" hidden>
     <div class="card" style="display:flex;flex-direction:column;gap:10px">
-      <div class="eyebrow">用這支手機的網頁定位</div>
-      <div class="small muted">網頁要一直開在畫面上，螢幕會保持常亮。適合用騎跡看地圖的人；要用 Google Maps 導航請改用下面的 Traccar。手機上要用 HTTPS 網址才能定位。</div>
+      <div class="eyebrow">用這支手機<span data-web-only>的網頁定位</span><span data-app-only>回報位置</span></div>
+      <div class="small muted" data-app-only>按下去之後，鎖螢幕、切到 Google Maps 導航都會繼續回報；沒訊號時先存在手機，恢復後自動補傳。行程結束會自動停。不要把 App 往上滑掉，滑掉就停了。</div>
+      <div class="small muted" data-web-only>網頁要一直開在畫面上，螢幕會保持常亮。適合用騎跡看地圖的人；要用 Google Maps 導航請改用下面的 Traccar。手機上要用 HTTPS 網址才能定位。</div>
       <button class="btn primary" id="gpsBtn">開始回報我的位置</button>
       <div class="small muted" id="gpsInfo"></div>
     </div>
-    <div class="card" style="display:flex;flex-direction:column;gap:10px">
+    <div class="card" data-web-only style="display:flex;flex-direction:column;gap:10px">
       <div class="eyebrow">Traccar Client（背景回報）</div>
       <dl class="kv"><dt>伺服器網址</dt><dd id="trUrl"></dd><dt>裝置 ID</dt><dd id="trId">…</dd><dt>建議設定</dt><dd style="font-family:inherit">間隔 3 秒、距離 20 公尺、離線暫存開啟</dd></dl>
       <div class="small muted">裝好 Traccar Client 後填這兩個值。鎖螢幕或切到 Google Maps 導航都會繼續回報。</div>

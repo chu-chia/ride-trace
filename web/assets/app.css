@@ -46,6 +46,8 @@
 .push-steps li::before{content:counter(st);flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--accent-fill);color:#fff;font-size:12px;font-weight:700}
 .push-steps svg{width:20px;height:20px;flex:none;color:var(--accent-ink)}
 [hidden]{display:none!important}
+/* iPhone App（native.js 會在 <html> 加 in-app）和瀏覽器各自才有的內容 */
+.in-app [data-web-only],:root:not(.in-app) [data-app-only]{display:none!important}
 html{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%}
 /* 地圖頁整頁不捲動：iOS 鍵盤收起後頁面停在捲過的位置，固定按鈕的點擊位置會跟畫面錯開 */
 /* 登入頁背後的 #map 只是裝飾，不能把整頁鎖住，否則手機上「建立帳號」的送出鈕會在畫面外點不到（UX-01） */

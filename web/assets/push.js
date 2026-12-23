@@ -1,5 +1,6 @@
 // Web Push：在這台裝置開／關通知。行程頁「更多 → 裝置與通知」、設定頁、後台都用 mountPushCard()。
 import { api, esc, toast } from '/assets/common.js';
+import { native, notifyCard, onNative } from '/assets/native.js';
 
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -75,7 +76,19 @@ export async function mountPushCard(el) {
     }
   };
   try { await load(); } catch { return; }
+  let app = native ? notifyCard((await native.call('status')).notify) : null;   // 在 iPhone App 裡：App 自己跳通知，不用訂閱
   const draw = () => {
+    const kinds = (cfg.types || []).filter((t) => t.type !== 'sos_off');
+    const list = (on) => `<details class="push-types"${on ? '' : ' open'}><summary class="small">會${app ? '跳' : '推播'}哪些事（${kinds.filter((t) => t.on).length}／${kinds.length} 種開著）</summary>
+        ${kinds.map((t) => `<label class="push-row"><span>${esc(t.title)}<span class="small muted" style="display:block">${esc(t.desc)}${t.fixed ? '・一定會通知' : ''}</span></span>`
+          + `<input type="checkbox" data-ptype="${esc(t.type)}" ${t.on ? 'checked' : ''} ${t.fixed || !on ? 'disabled' : ''}></label>`).join('')}
+      </details>`;
+    if (app) {
+      el.innerHTML = `<div class="eyebrow">通知</div>
+        <div class="small${app.ok ? ' muted' : ''}"${app.ok ? '' : ' style="color:var(--warn-ink)"'}>${app.text}</div>
+        ${app.cmd ? `<div class="qx-inline"><button class="btn${app.ok ? '' : ' primary'}" data-app="${app.cmd}">${app.button}</button></div>` : ''}${list(true)}`;
+      return;
+    }
     const local = !!sub && Notification.permission === 'granted';
     const on = local && cfg.registered;
     let state = '', action = '';
@@ -88,23 +101,27 @@ export async function mountPushCard(el) {
     if (!state || (local && !cfg.registered)) action = on
       ? '<button class="btn" id="pushTest">送一則測試</button><button class="btn" id="pushOff">關閉這台的通知</button>'
       : `<button class="btn primary" id="pushOn">${local ? '重新開啟' : '開啟這台裝置的通知'}</button>`;
-    const types = (cfg.types || []).filter((t) => t.type !== 'sos_off');
     const last = cfg.last
       ? `最近一則：「${esc(cfg.last.title)}」，${ago(cfg.last.ts)}，送達 ${cfg.last.ok}／${cfg.last.total} 台${cfg.last.total && !cfg.last.ok ? '（都沒送到，可以按「送一則測試」檢查）' : ''}`
       : '這個帳號還沒有收過推播。';
     el.innerHTML = `
       <div class="eyebrow">通知（Web Push）</div>
       <div class="small muted">${on ? `這台裝置已開啟，螢幕鎖著、網頁沒開也收得到。你的帳號共 ${cfg.devices} 台裝置。`
-        : `開了之後，螢幕鎖著、網頁沒開也收得到下面這 ${types.length} 種通知。`}</div>
+        : `開了之後，螢幕鎖著、網頁沒開也收得到下面這 ${kinds.length} 種通知。`}</div>
       ${state === 'ios' ? IOS_STEPS : state ? `<div class="small" style="color:var(--warn-ink)">${esc(state)}</div>` : ''}
       ${action ? `<div class="qx-inline">${action}</div>` : ''}
       ${on ? `<div class="small muted">${last}</div>` : ''}
-      <details class="push-types"${on ? '' : ' open'}><summary class="small">會推播哪些事（${types.filter((t) => t.on).length}／${types.length} 種開著）</summary>
-        ${types.map((t) => `<label class="push-row"><span>${esc(t.title)}<span class="small muted" style="display:block">${esc(t.desc)}${t.fixed ? '・一定會推' : ''}</span></span>`
-          + `<input type="checkbox" data-ptype="${esc(t.type)}" ${t.on ? 'checked' : ''} ${t.fixed || !on ? 'disabled' : ''}></label>`).join('')}
-      </details>`;
+      ${list(on)}`;
   };
+  onNative((st) => { const k = notifyCard(st.notify); if (k.cmd !== app.cmd) { app = k; draw(); } });  // 從 iPhone 設定改完權限回來
   el.addEventListener('click', async (e) => {
+    const cmd = e.target.dataset?.app;
+    if (cmd) {
+      app = notifyCard((await native.call(cmd)).notify);
+      if (cmd === 'testNotify') toast('5 秒後會跳出來，可以先鎖螢幕', { icon: '鈴' });
+      draw();
+      return;
+    }
     const id = e.target.id;
     if (!['pushOn', 'pushOff', 'pushTest'].includes(id)) return;
     e.target.disabled = true;
@@ -125,7 +142,7 @@ export async function mountPushCard(el) {
       if (t) t.on = e.target.checked;
       const sum = el.querySelector('.push-types summary');
       const types = cfg.types.filter((x) => x.type !== 'sos_off');
-      if (sum) sum.textContent = `會推播哪些事（${types.filter((x) => x.on).length}／${types.length} 種開著）`;
+      if (sum) sum.textContent = `會${app ? '跳' : '推播'}哪些事（${types.filter((x) => x.on).length}／${types.length} 種開著）`;
     } catch (err) { e.target.checked = !e.target.checked; toast(err.message, { icon: '!', color: '#ff3b30' }); }
   });
   draw();

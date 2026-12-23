@@ -5,6 +5,7 @@ import { liveSocket } from '/assets/livesock.js';
 import { gpsQueue } from '/assets/gpsqueue.js';
 import { trailChangeDetector } from '/assets/trail-change.js';
 import { RACE_EVENTS, isRace, raceTodo, MODE_NAME } from '/assets/race-core.js';
+import { native, onNative } from '/assets/native.js';
 
 const tid = new URLSearchParams(location.search).get('id');
 // 打錯 id、不是成員、被移出、沒登入：先擋下來顯示錯誤畫面（或導去登入），不會卡在「載入中」一直重連（UX-02）
@@ -407,11 +408,12 @@ function loadRouteSum() {
   api(`/api/trips/${tid}/route/summary`).then((r) => { routeSum = r?.summary ? r : null; renderStage(); }).catch(() => {});
 }
 const ci = (ok, title, sub, act, id) => `<button type="button" class="ci ${ok ? 'ok' : ''}" id="${id}"><span class="ck" aria-hidden="true">✓</span><span class="m"><b>${title}</b><span>${sub}</span></span><span class="go2">${act}</span></button>`;
-// 網頁 GPS 要第一次定位成功才算在回報（按下去到拿到位置之前是「等待定位」，權限被拒也不會誤顯示回報中）
+// 網頁 GPS、App 都要第一次定位成功才算在回報（按下去到拿到位置之前是「等待定位」，權限被拒也不會誤顯示回報中）
 const gpsWaiting = () => !!S.gps && !S.gps.fixed;
 const meSharing = () => { const me = S.members.get(S.me); return !!S.gps?.fixed || (me && statusOf(me) !== 'none'); };
 function gpsAction() { if (!S.gps && !meSharing()) $('#gpsBtn').click(); else selectMore('report'); }
-const gpsWaitTxt = '等待定位…（瀏覽器問要不要分享位置時請按「允許」）';
+const gpsWaitTxt = `等待定位…（${native ? 'iPhone' : '瀏覽器'}問要不要分享位置時請按「允許」）`;
+const gpsOnTxt = native ? 'App 回報中' : '網頁 GPS 回報中';
 function renderStage() {
   const t = S.trip, st = stageOf(), owner = t.is_owner;
   $('#stepper').innerHTML = stepperHtml(st);
@@ -461,7 +463,7 @@ function renderStage() {
       html = `<p class="stage-h">${meet ? `集合中・${here.length}／${n} 人到「${esc(meet.name)}」` : `集合中・${sh}／${n} 人在分享位置`}</p>
         <p class="stage-p">${owner ? '人到齊就按開始，全隊會收到通知、開始記錄軌跡。' : `${esc(ownerName)}（建立者）按「開始」之後，全隊一起進入騎乘。`}</p>
         <div class="check">
-          ${ci(on, '開啟我的位置回報', on ? (S.gps?.fixed ? '網頁 GPS 回報中・隊友看得到你' : '位置回報中・隊友看得到你') : gpsWaiting() ? gpsWaitTxt : '還沒開，隊友看不到你在哪', on ? '設定' : gpsWaiting() ? '' : '開啟 ›', 'cGps')}
+          ${ci(on, '開啟我的位置回報', on ? (S.gps?.fixed ? `${gpsOnTxt}・隊友看得到你` : '位置回報中・隊友看得到你') : gpsWaiting() ? gpsWaitTxt : '還沒開，隊友看不到你在哪', on ? '設定' : gpsWaiting() ? '' : '開啟 ›', 'cGps')}
           ${ci(meet ? here.length >= n : off === 0, meet ? `到集合點 ${here.length}／${n} 人` : `分享位置 ${sh}／${n} 人`, hereTxt, '看地圖', 'cHere')}
           ${ci(!!sum, '路線', routeTxt, owner ? (sum ? '修改' : '規劃 ›') : '看', 'cRoute')}
           ${raceItem}
@@ -591,7 +593,7 @@ function renderTeam() {
   renderRideB();
   const rg = $('#rideGps'), on = meSharing();
   const viewer = me?.u.role === 'viewer';
-  rg.textContent = viewer ? '👀 只看中（不回報位置）' : S.gps?.fixed ? '● 網頁 GPS 回報中' : on ? '● 已有裝置在回報（不是這個網頁）' : gpsWaiting() ? '等待定位…' : '開始回報我的位置';
+  rg.textContent = viewer ? '👀 只看中（不回報位置）' : S.gps?.fixed ? `● ${gpsOnTxt}` : on ? `● 已有裝置在回報（不是${native ? '這支 App' : '這個網頁'}）` : gpsWaiting() ? '等待定位…' : '開始回報我的位置';
   rg.disabled = viewer;
   rg.classList.toggle('on', on && !viewer); rg.classList.toggle('primary', !on && !viewer && !gpsWaiting());
   $('#gpsBtn').hidden = viewer;
@@ -757,6 +759,7 @@ function handle(msg) {
     case 'snapshot': {
       const t = msg.trip;
       // 行程結束：照改版原型先看這趟的摘要（結束階段），再選看回放／看足跡／回首頁
+      if (native && S.me !== t.me) native.call('status', { uid: t.me }).then(syncNative);  // 上次沒補傳完的點接著送
       S.trip = t; S.me = t.me;
       ensureQueue();  // 上次沒補完的位置（例如在山上重新整理過）接著補
       t.members.forEach((u) => {
@@ -799,6 +802,7 @@ function handle(msg) {
       renderTeam(); break;
     case 'trip':
       S.trip.status = msg.status;
+      native?.call('kick');  // App 馬上重問行程狀態，不用等下一輪
       if (msg.status === 'ended') { S.trip.ended_at = Date.now(); toast('行程結束了', { icon: '騎', sub: '下面是這趟的摘要，可以看回放' }); setCollapsed(false); }
       if (msg.status === 'live') { S.trip.started = Date.now(); S.members.forEach((m) => (m.u.active = m.u.role !== 'viewer')); }
       renderHeader();
@@ -843,10 +847,11 @@ async function battery() {
 async function wakeLock() {
   try { S.wake = await navigator.wakeLock?.request('screen'); } catch { /* 不支援就算了 */ }
 }
-document.addEventListener('visibilitychange', () => { if (S.gps && document.visibilityState === 'visible') wakeLock(); });
+document.addEventListener('visibilitychange', () => { if (S.gps && !native && document.visibilityState === 'visible') wakeLock(); });
 
 $('#gpsBtn').onclick = () => {
   if (S.gps) { stopGps('已停止'); return; }
+  if (native) { if (S.me) native.call('start', { uid: S.me, trip: String(tid) }).then(syncNative); return; }
   if (!navigator.geolocation) { toast('這個瀏覽器不支援定位', { icon: '!', color: '#ff3b30' }); return; }
   if (!isSecureContext) { $('#gpsInfo').textContent = '要用 HTTPS 網址（或 localhost）才能定位'; return; }
   S.gps = { last: 0, sent: 0 };
@@ -857,12 +862,24 @@ $('#gpsBtn').onclick = () => {
   renderTeam();
 };
 function stopGps(info) {
-  if (S.gps) navigator.geolocation.clearWatch(S.gps.watch);
+  if (native) { if (S.gps) native.call('stop'); } else if (S.gps) navigator.geolocation.clearWatch(S.gps.watch);
   S.gps = null; S.wake?.release?.(); S.wake = null;
   $('#gpsBtn').textContent = '開始回報我的位置'; $('#gpsBtn').className = 'btn primary';
   $('#gpsInfo').textContent = info;
   if (S.trip) renderTeam();
 }
+// App 在回報（可能是在別的頁面、或上次開 App 時按的）：把畫面同步成 App 的狀態
+function syncNative(st) {
+  const was = `${!!S.gps}${S.gps?.fixed}`;
+  S.gps = st.tracking ? { fixed: st.fixed } : null;
+  gpsAcc = st.acc ?? null;
+  $('#gpsBtn').textContent = S.gps ? '停止回報' : '開始回報我的位置'; $('#gpsBtn').className = S.gps ? 'btn' : 'btn primary';
+  if (S.gps && !st.fixed && !st.error) $('#gpsInfo').textContent = gpsWaitTxt; else if (st.pending || st.sent || S.gps) renderGpsInfo(st);
+  if (st.reduced && S.gps) { $('#gpsInfo').textContent = '「精確位置」沒開，位置會差好幾公里：設定 → 騎跡 → 位置 → 打開精確位置'; $('#gpsInfo').classList.add('warn'); }
+  if (st.denied && !$('#gpsBar').dataset.hid) showGpsBar();
+  if (was !== `${!!S.gps}${S.gps?.fixed}` && S.trip) renderTeam();
+}
+onNative(syncNative);
 // 定位權限被拒：停止回報、按鈕改回去、面板上方顯示怎麼打開（UX-31）。逾時、暫時抓不到就繼續等
 function onGpsError(err) {
   if (err.code === 1) { stopGps('定位權限被拒絕，沒有在回報位置'); showGpsBar(); return; }
@@ -872,11 +889,11 @@ function showGpsBar() {
   const me = S.members.get(S.me), ts = +me?.state.ts || 0;
   $('#gpsBar').hidden = false;
   $('#gpsBar').innerHTML = `<b>沒有定位權限，騎跡拿不到你的位置</b>
-    <div>${ts ? `地圖上的你是 ${ago(ts)}的最後位置，不是即時的。` : '隊友在地圖上看不到你。'}iPhone：設定 → 隱私權與安全性 → 定位服務 → Safari 網站（加到主畫面的話是「騎跡」）→ 使用 App 期間；Android、電腦：點網址列左邊的圖示 → 位置 → 允許，再重新整理。</div>
-    <div class="bannerBtns"><button class="btn" id="gpsRetry">重新試一次</button><button class="btn" id="gpsTraccar">改用 Traccar</button><button class="btn" id="gpsHide">先不用</button></div>`;
-  $('#gpsRetry').onclick = () => { $('#gpsBar').hidden = true; $('#gpsBtn').click(); };
+    <div>${ts ? `地圖上的你是 ${ago(ts)}的最後位置，不是即時的。` : '隊友在地圖上看不到你。'}${native ? '到設定 → 位置，選「使用 App 期間」，並打開「精確位置」。' : 'iPhone：設定 → 隱私權與安全性 → 定位服務 → Safari 網站（加到主畫面的話是「騎跡」）→ 使用 App 期間；Android、電腦：點網址列左邊的圖示 → 位置 → 允許，再重新整理。'}</div>
+    <div class="bannerBtns"><button class="btn" id="gpsRetry">${native ? '打開設定' : '重新試一次'}</button><button class="btn" id="gpsTraccar" data-web-only>改用 Traccar</button><button class="btn" id="gpsHide">先不用</button></div>`;
+  $('#gpsRetry').onclick = () => { $('#gpsBar').hidden = true; if (native) native.call('settings'); else $('#gpsBtn').click(); };
   $('#gpsTraccar').onclick = () => { $('#gpsBar').hidden = true; selectMore('report'); };
-  $('#gpsHide').onclick = () => { $('#gpsBar').hidden = true; };
+  $('#gpsHide').onclick = () => { $('#gpsBar').hidden = true; $('#gpsBar').dataset.hid = 1; };
 }
 // 送出佇列（gpsqueue.js）：斷網時點先存在手機，恢復後依序補傳
 let gpsQ = null;
@@ -896,7 +913,7 @@ function renderGpsInfo({ pending, sent, error, dup }) {
   el.classList.remove('warn');
   if (!S.gps) { if (sent) el.textContent = `暫存的位置已全部補傳（${sent} 筆）`; return; }
   // Traccar 也在送：後端以 Traccar 為準，網頁的點只當心跳；Traccar 停了（例如停車時休眠）網頁會自動接手
-  if (dup) { el.textContent = `Traccar 正在回報，網頁暫停記錄（Traccar 停了會自動接手）· ${clock(Date.now())}`; return; }
+  if (dup) { el.textContent = `Traccar 正在回報，${native ? 'App' : '網頁'}暫停記錄（Traccar 停了會自動接手）· ${clock(Date.now())}`; return; }
   el.textContent = `已送出 ${sent} 筆${gpsAcc != null ? ` · 精度 ${Math.round(gpsAcc)} m` : ''} · ${clock(Date.now())}`
     + (S.trip?.status === 'planned' ? '（行程還沒開始：隊友和戰情室看得到你的位置，開始後才記進軌跡）' : '');
 }
@@ -953,7 +970,7 @@ api('/api/me/device').then((d) => ($('#trId').textContent = d.device_id)).catch(
 syncTools();
 press($('#b3d'), M.is3d);
 connect();
-navigator.permissions?.query({ name: 'geolocation' }).then((p) => {
+if (!native) navigator.permissions?.query({ name: 'geolocation' }).then((p) => {
   // 用 Traccar 回報的人不需要網頁定位，不提醒
   const check = () => { const me = S.members.get(S.me); if (p.state === 'denied' && S.trip?.status === 'live' && me?.u.active && me.state.src !== 'traccar') showGpsBar(); };
   setTimeout(check, 1500);  // 等 snapshot

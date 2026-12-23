@@ -149,7 +149,7 @@ const EV_NAME = {
   ...raceEv(0),
 };
 const GLYPH = { start: '▶', moving: '▶', end: '■', stop: '‖', lost: '!', back: '✓', join: '+', kick: '✕', behind: '!', ahead: '»', regroup: '✓', waypoint: '⚑', create: '+', arrive: '★', allin: '★', speedcam: '◉', roadevent: '!', weather: '雨', msg: '✉', chat: '✉', mark: '⚑', sos: 'S', sos_off: '✓', route: '↺', offroute: '!', onroute: '✓', reroute: '↺', town: '◎', stuck: '!', ...raceEv(2) };
-const SRC = { web: '網頁', traccar: 'Traccar', sim: '模擬', 'sim-self': '模擬' };
+const SRC = { web: '網頁', app: 'App', traccar: 'Traccar', sim: '模擬', 'sim-self': '模擬' };
 // 身分：viewer＝只看（不畫、不列），car＝後援車（畫成方塊、不算名次）
 const VIEWERS = new Map();
 const isCar = (m) => m.u.role === 'car';
