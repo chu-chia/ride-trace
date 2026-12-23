@@ -54,6 +54,17 @@ class K:
     routes = staticmethod(lambda tid: f"trip:{tid}:routes")         # Stream：騎乘中每次換路線一筆（rid、誰改的、km），回放畫舊路線用
     stuck = staticmethod(lambda tid: f"trip:{tid}:stuck")           # Hash：異常久停中的人（只通知一次）
     lagchk = staticmethod(lambda tid: f"trip:{tid}:lagchk")       # 節流鎖：一個行程 2 秒判斷一次
+    # 競速模式（app/race.py）
+    race = staticmethod(lambda tid: f"race:{tid}")                # Hash：賽制、罰秒、計時點、對應的路線
+    race_rider = staticmethod(lambda tid, uid: f"race:{tid}:r:{uid}")    # Hash：這個人的計時狀態（上一點、下一個計時點、各分段、總時間）
+    race_pass = staticmethod(lambda tid, uid: f"race:{tid}:pass:{uid}")  # ZSET：score＝里程、member＝時間 → 查「他在第 X 公里是幾點幾分」
+    race_splits = staticmethod(lambda tid: f"race:{tid}:splits")  # Stream：每次越線一筆
+    race_best = staticmethod(lambda tid: f"race:{tid}:best")      # Hash：每個分段全場最快（毫秒、誰）
+    race_finish = staticmethod(lambda tid: f"race:{tid}:finish")  # ZSET：score＝總時間（毫秒），ZADD NX 每人只記一次
+    race_rank = staticmethod(lambda tid: f"race:{tid}:rank")      # ZSET：排名塔，ZREVRANGE 直接是名次
+    race_go = staticmethod(lambda tid: f"race:{tid}:go")          # String：同時出發的燈滅時間（伺服器毫秒）
+    race_dnf = staticmethod(lambda tid: f"race:{tid}:dnf")        # Set：按了放棄的人
+    race_tick = staticmethod(lambda tid: f"race:{tid}:tick")      # 節流鎖：一秒算一次名次，多個 worker 只有一個在算
     ingest = "stream:ingest"
     ts_writes = "ts:sys:writes"
 
@@ -233,3 +244,107 @@ end
 return 0
 """
 advance_alert_ts = r.register_script(ADVANCE_LUA)
+
+
+# Worker（alerts group）：競速的一個點。越線判定、分段、全場最快、完賽在同一個 script 裡做完：
+# 同一筆重送（ts 不比上一點新）直接略過，兩個 worker 同時處理也不會有兩個人都拿到「全場最快」。
+# 越線看沿路線里程：上一點 < 線 <= 這一點；越線時間用兩點的時間依里程比例內插。
+# 偏離路線（on=0）的點不推進；回到路線那一點一次補過線，時間用回來的時間、標 cut，不算全場最快。
+# 計時賽：停在起點線上（線後 tol 內、慢於 vmin）算還沒出發，GPS 飄過線不會開始跑錶；騎回線後面就重新出發。
+# 同時出發：燈滅前的點只記位置；燈滅那一刻人已經超過起點線 tol 以上＝偷跑加罰秒。
+# KEYS: rider, pass, splits, best, finish, go
+# ARGV: uid, ts, km, on(1/0), mode(race/tt), 罰秒(ms), 偷跑容許(km), 偷跑最遠(km), 時速上限(km/h),
+#       起步速度(m/s), 手機回報的速度(m/s，沒有＝-1), 計時點里程…
+# 回傳：每次越線 7 個值攤平：計時點序號(1＝起點線，0＝偷跑), 越線時間, 分段(ms), 是否全場最快, 是否漏線補記, 總時間(ms，-1＝還沒完賽), 名次
+RACE_STEP_LUA = """
+local function str(n) return string.format('%.0f', n) end
+local uid, ts, km = ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3])
+local mode, pen = ARGV[5], tonumber(ARGV[6])
+local tol, far, vmax = tonumber(ARGV[7]), tonumber(ARGV[8]), tonumber(ARGV[9])
+local vmin, spd = tonumber(ARGV[10]), tonumber(ARGV[11])
+local M = {}
+for i = 12, #ARGV do M[#M + 1] = tonumber(ARGV[i]) end
+local h = redis.call('HMGET', KEYS[1], 'ts', 'km', 'next', 't0', 'off', 'total', 'last', 'pen')
+local pts, pkm = tonumber(h[1] or ''), tonumber(h[2] or '')
+local nxt, t0, last = tonumber(h[3] or '1'), tonumber(h[4] or ''), tonumber(h[7] or '')
+local own = tonumber(h[8] or '0')
+if h[6] or (pts and ts <= pts) then return {} end
+if ARGV[4] ~= '1' then redis.call('HSET', KEYS[1], 'off', '1'); return {} end
+local back = h[5] == '1'
+local go = tonumber(redis.call('GET', KEYS[6]) or '')
+if mode == 'race' and (not go or ts < go) then
+  redis.call('HSET', KEYS[1], 'ts', ARGV[2], 'km', ARGV[3], 'off', '0')
+  return {}
+end
+local out = {}
+local function push(...) for _, v in ipairs({...}) do out[#out + 1] = v end end
+
+if mode == 'race' and not t0 then
+  t0 = go
+  local kgo
+  if pts and go - pts < 120000 then kgo = pkm + (km - pkm) * (go - pts) / (ts - pts)
+  elseif km >= M[1] and km <= M[1] + far then kgo = M[1] end
+  if kgo and kgo >= M[1] and kgo <= M[1] + far then
+    nxt, last = 2, go
+    redis.call('ZADD', KEYS[2], ARGV[12], str(go))
+    if kgo > M[1] + tol then
+      own = pen
+      push('0', str(go), '0', '0', '0', '-1', '0')
+    end
+  end
+end
+
+if mode == 'tt' and nxt == 2 and km < M[1] - tol then
+  redis.call('DEL', KEYS[2])
+  redis.call('HDEL', KEYS[1], 't0', 'last')
+  nxt, t0, last = 1, nil, nil
+end
+if mode == 'tt' and nxt == 1 and km >= M[1] and km <= M[1] + tol then
+  local v = pts and (km - pkm) * 1000000 / (ts - pts) or 0
+  if v < vmin or (spd >= 0 and spd < vmin) then km = M[1] - 0.00001 end
+end
+
+if pkm then
+  if nxt > 1 and km < pkm then km = pkm end
+  local skip = back or (ts - pts > 0 and (km - pkm) / (ts - pts) * 3600000 > vmax)
+  while nxt <= #M and pkm < M[nxt] and km >= M[nxt] do
+    local tc = ts
+    if not skip then tc = math.floor(pts + (M[nxt] - pkm) / (km - pkm) * (ts - pts) + 0.5) end
+    if mode == 'race' and tc < go then tc = go end
+    local split, top, total, place = 0, 0, -1, 0
+    if nxt == 1 then
+      if mode == 'tt' then t0 = tc end
+    else
+      local sec = tostring(nxt - 1)
+      split = tc - (nxt == 2 and t0 or last)
+      redis.call('HSET', KEYS[1], 's' .. sec, str(split))
+      if skip then redis.call('HSET', KEYS[1], 'c' .. sec, '1')
+      else
+        local b = tonumber(redis.call('HGET', KEYS[4], sec) or '')
+        if not b or split < b then
+          redis.call('HSET', KEYS[4], sec, str(split), 'u' .. sec, uid)
+          top = 1
+        end
+      end
+      if nxt == #M then
+        total = tc - t0 + own
+        redis.call('ZADD', KEYS[5], 'NX', str(total), uid)
+        redis.call('HSET', KEYS[1], 'total', str(total), 'fin', str(tc))
+        place = redis.call('ZRANK', KEYS[5], uid) + 1
+      end
+    end
+    redis.call('ZADD', KEYS[2], ARGV[11 + nxt], str(tc))
+    redis.call('XADD', KEYS[3], '*', 'uid', uid, 'mark', tostring(nxt), 'ts', str(tc), 'split', str(split),
+               'best', tostring(top), 'cut', skip and '1' or '0', 'total', str(total))
+    push(tostring(nxt), str(tc), str(split), tostring(top), skip and '1' or '0', str(total), tostring(place))
+    last = tc
+    nxt = nxt + 1
+  end
+end
+if nxt > 1 and nxt <= #M then redis.call('ZADD', KEYS[2], km, ARGV[2]) end
+redis.call('HSET', KEYS[1], 'ts', ARGV[2], 'km', string.format('%.5f', km), 'next', tostring(nxt), 'off', '0', 'pen', str(own))
+if t0 then redis.call('HSET', KEYS[1], 't0', str(t0)) end
+if last then redis.call('HSET', KEYS[1], 'last', str(last)) end
+return out
+"""
+race_step = r.register_script(RACE_STEP_LUA)

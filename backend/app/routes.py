@@ -17,7 +17,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import events, offroute
+from . import events, offroute, race
 from .auth import current_uid
 from .db import K, r
 from .geo import haversine_m, project_on_route
@@ -437,6 +437,7 @@ async def set_route(tid: str, body: PlanIn, uid: str = Depends(current_uid)):
         raise HTTPException(403, "只有建立者可以設定路線")
     if t.get("status") == "ended":
         raise HTTPException(409, "行程已經結束")
+    await race_not_started(tid)
     pts = [p.model_dump() for p in body.points]
     vehicle = body.mode()
     routes = await valhalla_routes(pts, vehicle, uid)
@@ -475,7 +476,13 @@ async def set_route(tid: str, body: PlanIn, uid: str = Depends(current_uid)):
         await events.emit(tid, "route", uid, f"設定路線（{VEHICLES[vehicle]['name']}）：{s['km']:.1f} km，"
                                               f"預估 {s['min'] // 60} 小時 {s['min'] % 60} 分")
     await events.publish(tid, msg)
+    await race.on_route_change(tid, rid)
     return {"id": rid, "summary": s}
+
+
+async def race_not_started(tid: str):
+    if await race.started(tid):
+        raise HTTPException(409, "比賽已經開始，不能改路線")
 
 
 @router.delete("/trips/{tid}/route")
@@ -483,8 +490,10 @@ async def clear_route(tid: str, uid: str = Depends(current_uid)):
     t = await trip_or_404(tid)
     if t.get("owner") != uid:
         raise HTTPException(403, "只有建立者可以設定路線")
+    await race_not_started(tid)
     rid = t.get("route")
     if rid:
+        await race.on_route_change(tid, None)
         await r.hdel(K.trip(tid), "route")
         await r.delete(K.route(rid), K.progress(tid))
         await drop_navroutes(tid)

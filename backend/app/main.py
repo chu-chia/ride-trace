@@ -14,9 +14,9 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import admin, admin_ops, admin_test, auth, chat, footprint, importer, ingest, interact, live, longterm, pace, poi, push, replay, routes, speedcam, system, trips, waypoints
+from . import admin, admin_ops, admin_test, auth, chat, footprint, importer, ingest, interact, live, longterm, pace, poi, push, race_api, replay, routes, speedcam, system, trips, waypoints
 from .auth import token_from, uid_from_token
-from .db import r
+from .db import K, r
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 WEB_DIR = Path(os.environ.get("WEB_DIR", Path(__file__).resolve().parents[2] / "web"))
@@ -33,7 +33,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="騎跡 API", lifespan=lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
-for mod in (auth, trips, replay, ingest, live, footprint, importer, system, waypoints, speedcam, interact, routes, poi, pace, longterm, admin, admin_ops, admin_test, chat, push):
+for mod in (auth, trips, replay, ingest, live, footprint, importer, system, waypoints, speedcam, interact, routes, poi, pace, longterm, admin, admin_ops, admin_test, chat, push, race_api):
     app.include_router(mod.router)
 
 
@@ -127,7 +127,8 @@ async def watch_page(tok: str):
     """觀看連結（免登入看戰情室）：換成戰情室網址；連結失效時戰情室會顯示說明"""
     from .trips import watch_tid
     tid = await watch_tid(tok)
-    return RedirectResponse(f"/war?id={tid or 0}&watch={quote(tok)}", status_code=302)
+    page = "race" if tid and await r.hget(K.trip(tid), "race") else "war"  # 競速行程看排名塔
+    return RedirectResponse(f"/{page}?id={tid or 0}&watch={quote(tok)}", status_code=302)
 
 
 DEMO_TRIP = os.getenv("DEMO_TRIP", "57")
@@ -160,7 +161,7 @@ async def demo_page():
     return RedirectResponse(link or "/login", status_code=302)
 
 
-PAGES = {"/war": "war.html", "/plan": "plan.html", "/": "index.html", "/login": "login.html", "/trip": "trip.html", "/replay": "replay.html", "/footprint": "footprint.html", "/about": "about.html", "/settings": "settings.html", "/nav": "trip.html"}  # /nav＝行程頁的導航模式
+PAGES = {"/war": "war.html", "/plan": "plan.html", "/": "index.html", "/login": "login.html", "/trip": "trip.html", "/replay": "replay.html", "/footprint": "footprint.html", "/about": "about.html", "/settings": "settings.html", "/nav": "trip.html", "/race": "race.html"}  # /nav＝行程頁的導航模式
 for path, file in PAGES.items():
     app.add_api_route(path, page(file), include_in_schema=False)
 

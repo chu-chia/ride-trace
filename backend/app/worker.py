@@ -21,7 +21,7 @@ import time
 
 from redis.exceptions import ResponseError
 
-from . import events, footprint, offroute, traffic, weather
+from . import events, footprint, offroute, race, traffic, weather
 from .db import STATS_RULE_ARGS, K, advance_alert_ts, arrive, check_lag, r, update_stats
 from .importer import GROUP as IMPORT_GROUP, STREAM as IMPORT_STREAM, handle_import
 from .longterm import record_point
@@ -397,10 +397,11 @@ async def drop_navroute(tid: str, uid: str, text: str, ts: int):
     await events.publish(tid, {"kind": "navroute", "uid": uid})
 
 
-async def check_progress(tid: str, uid: str, f: dict):
+async def check_progress(tid: str, uid: str, f: dict) -> tuple[float, bool] | None:
+    """回傳（沿全隊路線的里程, 是不是騎在全隊路線上）；沒有路線回 None。"""
     rt = await load_route(tid)
     if not rt:
-        return
+        return None
     rid, coords, cum, _ = rt
     key = (tid, uid)
     lat, lon, ts = float(f["lat"]), float(f["lon"]), int(f["ts"])
@@ -457,6 +458,7 @@ async def check_progress(tid: str, uid: str, f: dict):
         if nkm is not None:
             msg["nkm"] = round(nkm, 3)  # 個人路線上的里程（轉彎提示用）
         await events.publish(tid, msg)
+    return km, nkm is None and not st["off"]
 
 
 STUCK_MIN = 10          # 規格 4.4：不在集合點或休息點，卻靜止超過 N 分鐘
@@ -505,13 +507,16 @@ async def is_fresh(tid: str, uid: str, f: dict) -> bool:
 
 
 async def handle_alerts(msgs: list[tuple[str, dict]]) -> list[str]:
-    """警示類：抵達集合點、前方測速（每筆都查）、落隊（同一批裡同一個行程只判斷一次）。"""
+    """警示類：抵達集合點、前方測速（每筆都查）、落隊（同一批裡同一個行程只判斷一次）、競速的越線與名次。"""
+    crossed: set[str] = set()
     for _, f in msgs:
         if f.get("trip") and f.get("uid") and "lat" in f:
             # 只有比上一個處理過的點更新，才改寫沿路線里程與久停狀態（舊點晚到不能把它們倒回去）
             fresh = await is_fresh(f["trip"], f["uid"], f)
             if fresh:
-                await check_progress(f["trip"], f["uid"], f)  # 先算沿路線里程，落隊判斷會用到
+                pr = await check_progress(f["trip"], f["uid"], f)  # 先算沿路線里程，落隊判斷會用到
+                if pr and await race.on_point(f["trip"], f["uid"], *pr, int(f["ts"]), float(f["speed"]) if f.get("speed") else None):
+                    crossed.add(f["trip"])
             await check_arrival(f["trip"], f["uid"], float(f["lat"]), float(f["lon"]), int(f["ts"]))
             await check_speedcam(f["trip"], f["uid"], f)
             await check_hazard(f["trip"], f["uid"], f)
@@ -521,7 +526,10 @@ async def handle_alerts(msgs: list[tuple[str, dict]]) -> list[str]:
             await check_weather(f["trip"], f["uid"], f)
     trips = dict.fromkeys(f["trip"] for _, f in msgs if f.get("trip"))
     for tid in trips:
-        await check_trip_lag(tid)
+        if (await race.cached_cfg(tid))[0]:
+            await race.tick(tid, force=tid in crossed)  # 比賽本來就會拉開距離：只算名次，不報落隊
+        else:
+            await check_trip_lag(tid)
     return [i for i, _ in msgs]
 
 
