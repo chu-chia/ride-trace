@@ -12,6 +12,7 @@
 | Pub/Sub | `trip:{id}:live` 位置與事件即時推到 WebSocket（行程頁、戰情室）。行程**開始前**的點也會更新 `trip:{id}:geo` 與狀態 Hash（`EXPIRE` 10 分鐘、不設心跳）並廣播，集合時隊友、戰情室就互相看得到；但不寫軌跡、TimeSeries、統計，也不交給 worker 判斷警示，按開始那一刻才開始記錄（10 分鐘內有回報的人位置留著並開始算心跳） |
 | Streams | `track:{trip}:{uid}` 軌跡、`trip:{id}:events` 事件、`trip:{id}:chat` 聊天（`XREVRANGE` 往回翻頁）、`footprint:{uid}` 全年足跡（ID 就是時間戳，`XRANGE` 依時間查） |
 | Streams Consumer Group | 每筆回報 `XADD stream:ingest`；獨立 worker 容器 `XREADGROUP`：group `stats`（里程、極速、熱力圖、點亮鄉鎮）、group `alerts`（落隊、抵達、測速、路況、沿路線進度、偏離路線、異常久停）；要推播的事件另外 `XADD stream:notify`，group `push` 送 Web Push。處理完才 `XACK`，worker 當掉時 `XAUTOCLAIM` 接手閒置 60 秒的訊息；`docker compose up -d --scale worker=2` 自動分攤 |
+| Streams（`XREAD BLOCK`） | `user:{uid}:inbox` iPhone App 的通知收件匣（`XADD MAXLEN 50`、一天過期）。App 帶著上次讀到的 ID 來等，有新通知馬上回；進隧道斷線再連上，從那個 ID 接著讀，SOS 不會漏。Pub/Sub 斷線期間的訊息就沒了，SQL 要一直輪詢。一次最多停 3 秒再接著等（redis-py 8 超過 5 秒沒回應會當逾時） |
 | TTL＋Keyspace Notification | `hb:{trip}:{uid}` 心跳 90 秒過期 → 失聯警示；`session:` 登入、`invite:` 邀請碼 24 小時 |
 | Pipeline | 每筆 GPS 回報一次送出十幾個指令；匯入工具每 5,000 筆一批；沿路線找 POI 一次送出上百個 `GEOSEARCH` |
 | Transactions | 開始行程用 `WATCH`＋`MULTI/EXEC` 樂觀鎖；踢人用 `MULTI/EXEC` 一次移出成員、GEO、心跳，並 `SADD trip:{id}:kicked`（被移出的人重開行程頁時顯示「你已被移出」，用邀請碼加回來時 `SREM`） |

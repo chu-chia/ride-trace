@@ -53,7 +53,7 @@
 - **長期紀錄**：全年足跡（迷霧模式、依日期和時段篩選、逐月播放）、點亮鄉鎮、熱力圖、累計統計
 - **匯入舊紀錄**：上傳靈感足跡等 App 的 GPX、Google 地圖時間軸（Timeline.json／Records.json）、KML 或整包 ZIP，自動去重並重算鄉鎮與熱力圖
 - **戰情室與管理後台**：大螢幕看全隊；後台看 Redis 狀態、每秒寫入、Pub/Sub 量、Worker 進度
-- **背景回報**：網頁定位之外也支援 [Traccar Client](https://www.traccar.org/client/)（手機原生 App，鎖螢幕也能回報）
+- **背景回報**：自製 [iPhone App](ios/README.md)（鎖螢幕、切到別的 App 都繼續回報，斷線先存手機再補傳，騎乘中的警示由 App 自己跳通知）；也支援 [Traccar Client](https://www.traccar.org/client/)
 
 ## Redis 用在哪裡
 
