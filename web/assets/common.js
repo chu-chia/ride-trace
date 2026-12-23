@@ -99,6 +99,8 @@ function fatal(code, title, msg, retry = false) {
 
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+// 內容一樣就不重畫：一秒更新好幾次的畫面（競速、回放）用
+export const put = (el, v) => { if (el._v !== v) { el._v = v; el.innerHTML = v; } };
 export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 export const pad2 = (n) => String(n).padStart(2, '0');
 export const clock = (ms) => { const d = new Date(ms); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };

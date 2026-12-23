@@ -18,18 +18,9 @@ body:not([data-view="live"]) .rp-head .st{display:none}
 .rp-course .r-strip .dot{width:12px;height:12px;top:2px;margin-left:-6px}
 .rp-course .r-strip .dot.me{width:14px;height:14px;top:1px;margin-left:-7px}
 .tools{top:calc(var(--rp-top) + 34px);right:calc(var(--rp-w) + 28px);z-index:7}
-/* 排名塔 */
+/* 排名塔的位置和大小（樣子在 race.css 的 .tw） */
 #tower{position:fixed;z-index:9;left:max(16px,var(--sai-l,env(safe-area-inset-left,0px)));top:var(--rp-top);width:372px;--rh:36px}
-.tw-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:0 6px 0 12px;background:rgba(0,0,0,.6);border-bottom:2px solid var(--r-red)}
-.tw-head .sw{display:flex;gap:2px}
-.tw-head .sw button{min-height:32px;padding:0 10px;border:0;border-radius:5px;background:none;color:var(--r-mute);font:700 12px/1 var(--r-font);cursor:pointer}
-.tw-head .sw button[aria-pressed="true"]{background:#fff;color:#000}
-#rows{position:relative;height:calc(var(--n,0) * var(--rh));max-height:calc(100dvh - var(--rp-top) - 90px);overflow:auto}
-#rows .r-row{position:absolute;left:0;right:0;top:0;width:100%;height:var(--rh);transform:translateY(calc(var(--i,0) * var(--rh)));grid-template-columns:30px 4px minmax(0,1fr) 70px 30px 62px;gap:8px;padding:0 10px 0 0;border:0;border-bottom:1px solid var(--r-line);background:none;font-size:14px;cursor:pointer}
-#rows .r-row.me{background:rgba(255,255,255,.14)}
-#rows .r-row.up{background:rgba(0,210,106,.3)}
-#rows .secs{display:flex;gap:3px}
-#rows .secs .r-sec{flex:1;width:auto;height:5px}
+#tower .tw-rows{max-height:calc(100dvh - var(--rp-top) - 90px)}
 /* 車手 */
 .rp-car .dot{border:2px solid #fff}
 .rp-car .name:empty{display:none}
@@ -115,12 +106,7 @@ body[data-view="result"] .rp-panel .foot>*{max-width:240px}
   .rp-course{left:14px;right:14px}
   .tools{right:max(var(--edge),var(--sai-r,env(safe-area-inset-right,0px)));top:calc(var(--rp-top) + 26px)}
   #tower{left:8px;top:calc(var(--rp-top) + 26px);width:176px;--rh:29px}
-  #tower .tw-head{min-height:34px;padding:0 3px 0 8px}
-  #tower .tw-head .r-title{font-size:13px}
-  #tower .tw-head .sw button{padding:0 6px;font-size:11.5px;min-height:28px}
-  #rows{max-height:calc(7 * var(--rh))}
-  #rows .r-row{grid-template-columns:24px 4px minmax(0,1fr) auto;gap:6px;padding-right:8px;font-size:12.5px}
-  #rows .spd,#rows .secs,#rows .r-badge.fin{display:none}
+  #tower .tw-rows{max-height:calc(7 * var(--rh))}
   .rp-panel{left:0;right:0;top:auto;bottom:0;width:auto;height:44dvh;border-radius:18px 18px 0 0;background:var(--r-solid);transform:translateY(var(--sheet-off,0px));transition:transform var(--dur-3) var(--ease-spring)}
   .rp-panel.dragging{transition:none}
   .rp-panel .handle{display:grid;place-items:center;width:100%;height:24px;flex:none;border:0;background:none;padding:0;cursor:grab;touch-action:none}
@@ -142,7 +128,7 @@ body[data-view="result"] .rp-panel .foot>*{max-width:240px}
   .rp-head{padding-top:calc(var(--sat) + 2px);padding-bottom:4px}
   .rp-course{left:calc(var(--sai-l,env(safe-area-inset-left,0px)) + 196px);right:calc(var(--rp-w) + 24px);top:var(--rp-top)}
   #tower{left:max(8px,var(--sai-l,env(safe-area-inset-left,0px)));top:var(--rp-top);--rh:26px}
-  #rows{max-height:calc(100dvh - var(--rp-top) - 44px)}
+  #tower .tw-rows{max-height:calc(100dvh - var(--rp-top) - 44px)}
   .tools{right:calc(var(--rp-w) + 20px);top:calc(var(--rp-top) + 20px);display:grid;grid-template-columns:auto auto}
   .rp-panel,body[data-view="setup"] .rp-panel{left:auto;right:max(8px,var(--sai-r,env(safe-area-inset-right,0px)));top:var(--rp-top);bottom:8px;width:var(--rp-w);height:auto;border-radius:12px;transform:none}
   .rp-panel .handle{display:none}.rp-panel .tabs{padding-top:8px}

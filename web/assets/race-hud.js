@@ -1,7 +1,7 @@
 // 競速：行程頁的競速卡片，和疊在導航模式（nav.js）上的騎士畫面——名次、計時、前後車差距、分段、小排名塔、起跑燈、完賽。
 // 地圖的拖曳、縮放、傾斜、跟隨、畫面外的頭像都是導航模式原本的，這裡只加資訊。成績和名次由後端 app/race.py 算。
 // window.qijiRace 給其他檔案用：place（nav.js 排版面）、posOf（畫面外頭像上的名次）、fast（trip.js 要不要 1 秒一點）、cfg
-import { api, $, esc, armConfirm, toast, inkOn } from '/assets/common.js';
+import { api, $, esc, put, armConfirm, toast, inkOn } from '/assets/common.js';
 import { draggable } from '/assets/drag.js';
 import * as R from '/assets/race-core.js';
 
@@ -25,7 +25,6 @@ document.body.insertAdjacentHTML('beforeend', `
 $('#rhRows').innerHTML = '<button type="button" class="r-row"><span class="pos num"></span><i class="bar"></i><span class="nm"></span><span class="gap num"></span></button>'.repeat(4);
 const mini = draggable($('#rhMini'), $('#rhMini'));
 
-const put = (el, v) => { if (el._v !== v) { el._v = v; el.innerHTML = v; } };
 const user = (uid) => S.members.get(uid)?.u || S.trip?.people?.[uid] || { nickname: '？', color: '#888' };
 const nick = (uid) => (uid === S.me ? '你' : user(uid).nickname);
 const lost = (uid) => S.members.get(uid)?.state?.status === 'lost';

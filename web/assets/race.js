@@ -3,14 +3,14 @@
 //   live   比賽中：排名塔＋地圖（跟拍、傾斜、畫面外的人貼邊）＋分段表＋事件；建立者在這裡按起跑
 //   result 成績：頒獎台、分段最快、完整成績
 // 觀看連結（?watch=）免登入看 live／result。成績、名次、差距都是後端 app/race.py 算的，這裡只顯示。
-import { api, tripGate, WATCH, $, $$, esc, clock, initialOf, inkOn, press, armConfirm, toast, sheetDrag, frameGate, parkedJitter, goBackOr } from '/assets/common.js';
+import { api, tripGate, WATCH, $, $$, esc, put, clock, initialOf, inkOn, press, armConfirm, toast, sheetDrag, frameGate, parkedJitter, goBackOr } from '/assets/common.js';
 import { createMap, addCompass, styleMenu } from '/assets/mapbase.js';
 import { cameraGestures, resumeMs } from '/assets/gestures.js';
 import { liveSocket } from '/assets/livesock.js';
 import { edgeBadges, visibleRects } from '/assets/edges.js';
-import { draggable } from '/assets/drag.js';
 import { brg, pathOf } from '/assets/path.js';
 import * as R from '/assets/race-core.js';
+import { raceTower } from '/assets/race-tower.js';
 
 const tid = new URLSearchParams(location.search).get('id');
 const info = await tripGate(tid);
@@ -19,7 +19,6 @@ if (WATCH) $('#back').hidden = true; else $('#back').href = `/trip?id=${tid}`;
 const D = { trip: info, me: WATCH ? null : info.me, route: null, race: null, phase: null, go: null, lights: null, rows: [], best: {}, members: new Map(), events: [] };
 const clk = R.serverClock();
 const owner = () => !WATCH && D.trip.is_owner;
-const put = (el, v) => { if (el._v !== v) { el._v = v; el.innerHTML = v; } };
 const user = (uid) => D.members.get(uid)?.u || D.trip.people?.[uid] || { nickname: '？', color: '#888' };
 const km1 = (km) => `${km.toFixed(1)} 公里`;
 const MODE = R.MODE_NAME;
@@ -245,38 +244,10 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 /* ═════════ 比賽中 ═════════ */
-const tower = draggable($('#tower'), $('#towerHead'));
-let gapKey = 'int', tab = 'sec';
-$('#sw').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; gapKey = b.dataset.k; $$('#sw button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); renderTower(); };
+const tower = raceTower($('#tower'), { user, me: D.me, onPick: follow });
+let tab = 'sec';
 $('#tabs').onclick = (e) => { const b = e.target.closest('[data-t]'); if (!b) return; tab = b.dataset.t; $$('#tabs button').forEach((x) => x.classList.toggle('on', x === b)); $('#panel').classList.remove('small'); renderBody(); };
-$('#rows').onclick = (e) => { const b = e.target.closest('.r-row'); if (b) follow(b.dataset.uid); };
-const rowEls = new Map(), seen = new Map(), upTill = new Map();
-// 每位車手一列只建一次，名次變了只改 --i：滑動動畫不會被打斷，點下去也一定點得到
-function renderTower() {
-  const box = $('#rows'), n = (D.race?.marks.length || 1) - 1, live = started();
-  box.style.setProperty('--n', D.rows.length);
-  $('#sw').hidden = D.race?.mode === 'tt';
-  D.rows.forEach((x, i) => {
-    let el = rowEls.get(x.uid);
-    if (!el || el.dataset.n !== String(n)) {
-      el?.remove();
-      el = document.createElement('button'); el.type = 'button'; el.dataset.uid = x.uid; el.dataset.n = n;
-      el.innerHTML = `<span class="pos num"></span><i class="bar"></i><span class="nm"></span><span class="gap num"></span><span class="spd num"></span><span class="secs">${'<i class="r-sec"></i>'.repeat(n)}</span>`;
-      box.append(el); rowEls.set(x.uid, el);
-    }
-    if (live && seen.get(x.uid) > x.pos) upTill.set(x.uid, Date.now() + 1500);
-    seen.set(x.uid, live ? x.pos : null);
-    el.style.setProperty('--i', i); el.style.setProperty('--c', user(x.uid).color);
-    el.className = `r-row ${x.uid === D.me ? 'me' : ''} ${x.state === 'DNF' ? 'dnf' : ''} ${upTill.get(x.uid) > Date.now() ? 'up' : ''} ${cam.mode === x.uid ? 'sel' : ''}`;
-    const [pos, , nm, gap, spd, secs] = el.children;
-    put(pos, live ? String(x.pos) : '–');
-    put(nm, `${esc(user(x.uid).nickname)}${x.pen ? ` <span class="r-badge pen">+${x.pen}</span>` : ''}${x.total != null ? ' <span class="r-badge fin">完賽</span>' : ''}`);
-    put(gap, live ? R.gapText(x, D.race.mode === 'tt' ? 'gap' : gapKey, D.members.get(x.uid)?.state.status === 'lost') : '');
-    put(spd, x.state === 'RUN' ? String(x.spd) : '');
-    [...secs.children].forEach((s, k) => { s.className = `r-sec ${R.sectorTone(D.rows, D.best, k, x)}`; });
-  });
-  for (const [uid, el] of rowEls) if (!D.rows.some((x) => x.uid === uid)) { el.remove(); rowEls.delete(uid); }
-}
+const renderTower = () => tower.render({ rows: D.rows, best: D.best, n: (D.race?.marks.length || 1) - 1, mode: D.race?.mode, live: started(), sel: cam.mode, lost: (uid) => D.members.get(uid)?.state.status === 'lost' });
 const pct = (km) => { const m = D.race.marks, a = m[0].km, z = m.at(-1).km; return Math.max(0, Math.min(100, ((km - a) / (z - a)) * 100)); };
 function renderCourse() {
   const box = $('#course'), m = D.race.marks;
