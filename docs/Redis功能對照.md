@@ -28,6 +28,19 @@
 | `SET NX EX`／`NX PX` | 測速提醒去重（15 分鐘）、坑洞提醒去重、快速訊息限流（2 秒）、聊天限流（1 秒）、落隊判斷節流（每行程 2 秒一次）、推播去重（`push:sent:{事件}:{收件人}`，worker 重送不會推兩次）、推播冷卻（落隊 5 分鐘只推一次，超前共用同一把）、推播合併視窗（`push:grpwin:{trip}:{類型}` NX PX 45 秒：失聯／落隊／久停第一則立刻推，視窗內其他人先 `RPUSH push:grp:…`，到期由 `push:due`（Sorted Set，score＝到期時間）`ZRANGEBYSCORE`＋`ZREM` 搶到的 worker 合併成「3 人失聯：A、B、C」）、註冊速率限制（`rl:register:{IP}` `INCR`＋`EXPIRE`，10 分鐘 10 次） |
 | `HSETNX`／`HDEL` | 偏離路線／回到路線、異常久停／恢復移動，回傳值保證只通知一次 |
 
+## 競速模式（`backend/app/race.py`、`RACE_STEP_LUA`）
+
+| 功能 | 用在哪 |
+|---|---|
+| Hash | `race:{tid}` 賽制、罰秒、計時點、對應的路線；`race:{tid}:r:{uid}` 每個人的計時狀態（上一點、下一個計時點、各分段、總時間）；`race:{tid}:best` 每個分段全場最快的時間和人 |
+| Lua：越線計時 | 每個 GPS 點跑一次：上一點里程 < 線 ≤ 這一點 → 依里程比例內插越線時間，同一個 script 裡寫分段、比全場最快、記完賽。同一點重送直接略過；兩個 worker 同時處理也只有一個人拿到全場最快。SQL 要鎖列或拉高交易隔離等級 |
+| Sorted Set：排名塔 | `race:{tid}:rank`，`ZREVRANGE` 直接是名次；SQL 每秒 N 個人更新、每次都要重新排序 |
+| Sorted Set：與前車差幾秒 | `race:{tid}:pass:{uid}` 以里程當分數、時間當成員，`ZRANGEBYSCORE` 查「前車幾點經過我現在的位置」，相減就是差幾秒 |
+| Sorted Set：完賽 | `race:{tid}:finish`，`ZADD NX` 每人只記一次，`ZRANK` 就是名次 |
+| Stream | `race:{tid}:splits` 每次越線一筆 |
+| String | `race:{tid}:go` 燈滅的伺服器時間；每支手機先對時，再各自倒數到同一刻 |
+| Set | `race:{tid}:dnf` 退出比賽的人 |
+
 ## 查詢與分析
 
 | 功能 | 用在哪 |
