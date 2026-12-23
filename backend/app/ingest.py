@@ -137,9 +137,9 @@ async def ingest(uid: str, fix: Fix) -> dict:
     rough = is_rough(fix.acc)
     fresh = prev is None or ts > prev[0]
 
-    # 網頁＋Traccar 同時開：以 Traccar 為準（背景、鎖螢幕都能跑）。時間用手機的 GPS 時間（兩邊是同一個時鐘）。
+    # 網頁或 iPhone App（src=app）＋Traccar 同時開：以 Traccar 為準（背景、鎖螢幕都能跑）。時間用手機的 GPS 時間（兩邊是同一個時鐘）。
     # Traccar 超過 20 秒沒送（例如 iPhone 停著時休眠）網頁就自動接手；被略過的網頁點仍然續心跳，不會被判失聯。
-    if fix.src == "web" and last[6] and fresh and ts - int(last[6]) < DUP_MS:
+    if fix.src in ("web", "app") and last[6] and fresh and ts - int(last[6]) < DUP_MS:
         hb = heartbeat_s(fix.speed)
         async with r.pipeline(transaction=False) as p:
             if live:
@@ -237,7 +237,7 @@ class Batch(BaseModel):
 
 @router.post("/api/track/batch")
 async def track_batch(body: Batch, uid: str = Depends(current_uid)):
-    """網頁斷網時暫存的點一次補傳（gpsqueue.js）。依 GPS 時間排序後逐點走同一條 ingest，
+    """網頁、iPhone App 斷網時暫存的點一次補傳（gpsqueue.js、ios/ 的 FixQueue）。依 GPS 時間排序後逐點走同一條 ingest，
     所以軌跡、里程、足跡都跟即時送的一樣；單點座標不合法就略過，不影響其他點。"""
     if len(body.points) > 500:
         raise HTTPException(413, "一次最多 500 點")

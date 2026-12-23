@@ -159,6 +159,34 @@ async def cached_cfg(tid: str) -> tuple[dict | None, list[str]]:
     return c[1], c[2]
 
 
+async def unfinished(tid: str, uid: str) -> bool:
+    """這趟有比賽，而且這個人是還沒完賽、沒放棄的選手"""
+    cfg, riders = await cached_cfg(tid)
+    if not cfg or uid not in riders:
+        return False
+    async with r.pipeline(transaction=False) as p:
+        p.sismember(K.race_dnf(tid), uid)
+        p.hexists(K.race_rider(tid, uid), "total")
+        return not any(await p.execute())
+
+
+async def wants_fast(tid: str, uid: str) -> bool:
+    """比賽中定位要 1 秒一點。規則和 race-core.js 的 wantsFastGps 一樣，改其中一邊要改另一邊：
+    網頁在畫面上時由網頁決定；iPhone App 在背景時網頁被暫停，改由 appsync.py 問這裡。"""
+    if not await unfinished(tid, uid):
+        return False
+    cfg, _ = await cached_cfg(tid)
+    async with r.pipeline(transaction=False) as p:
+        p.hmget(K.race_rider(tid, uid), "t0", "km")
+        p.exists(K.race_go(tid))
+        (t0, km), go = await p.execute()
+    if t0:
+        return True
+    if cfg["mode"] == "race":
+        return bool(go)
+    return abs(cfg["marks"][0]["km"] - float(km or 0)) < 0.3
+
+
 async def on_point(tid: str, uid: str, km: float, on_route: bool, ts: int, speed: float | None = None) -> bool:
     """一個新的 GPS 點（已換算成沿路線里程）。回傳有沒有越線。"""
     cfg, riders = await cached_cfg(tid)

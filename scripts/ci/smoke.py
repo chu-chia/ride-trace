@@ -57,6 +57,14 @@ for i in range(3):
     if str(res.get("trip")) != str(tid):
         sys.exit(f"失敗：回報位置沒有進行程 {tid}：{res}")
 call("GET", f"/api/trips/{tid}")
+# iPhone App 的背景同步：要真的等得住（曾經等到 5 秒 Redis 逾時回 500），也要分得出行程還在不在
+got = call("GET", f"/api/app/sync?trip={tid}")
+if (got["trip"], got["items"]) != ("live", []):
+    sys.exit(f"失敗：App 同步的行程狀態不對：{got}")
+t0 = time.time()
+call("GET", f"/api/app/sync?trip={tid}&after={got['last']}&wait=7")
+if not 6.5 < time.time() - t0 < 10:
+    sys.exit(f"失敗：App 同步應該等 7 秒，實際 {time.time() - t0:.1f} 秒")
 if call("GET", f"/api/trips/{tid}/race")["race"] is not None:   # 沒設競速的行程：讀得到、內容是空的
     sys.exit("失敗：一般行程不應該有競速設定")
 call("POST", f"/api/trips/{tid}/race/go", {}, expect=409)

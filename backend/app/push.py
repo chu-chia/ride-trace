@@ -32,6 +32,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from . import inbox
 from .auth import current_uid
 from .db import K, r
 
@@ -154,7 +155,7 @@ def _send_one(sub: dict, data: str, urgent: bool) -> int:
     from pywebpush import WebPushException, webpush
     try:
         resp = webpush(subscription_info=sub, data=data, vapid_private_key=PRIVATE_KEY,
-                       vapid_claims={"sub": SUBJECT}, ttl=3600 if urgent else 600, timeout=10,
+                       vapid_claims={"sub": SUBJECT}, ttl=inbox.TTL_S[urgent], timeout=10,
                        headers={"Urgency": "high" if urgent else "normal"})
         return resp.status_code
     except WebPushException as e:
@@ -165,16 +166,15 @@ def _send_one(sub: dict, data: str, urgent: bool) -> int:
 
 
 async def send_to_user(uid: str, payload: dict) -> int:
-    """推給這個人的所有裝置，回傳成功幾台。訂閱過期（404／410）就刪掉。"""
-    if not PRIVATE_KEY:
-        return 0
-    subs = await r.hgetall(subs_key(uid))
-    if not subs:
+    """推給這個人的所有裝置，回傳成功幾台。訂閱過期（404／410）就刪掉。iPhone App 走收件匣（inbox.py），不經過 Web Push。"""
+    app_ok, app_n = await inbox.put(uid, payload)
+    subs = await r.hgetall(subs_key(uid)) if PRIVATE_KEY else {}
+    if not subs and not app_n:
         return 0
     data = json.dumps(payload, ensure_ascii=False)
     codes = await asyncio.gather(*(asyncio.to_thread(_send_one, json.loads(s), data, payload.get("urgent", False))
                                    for s in subs.values()))
-    ok = 0
+    ok = app_ok
     for sid, code in zip(subs, codes):
         if code in (404, 410):
             await r.hdel(subs_key(uid), sid)
@@ -185,7 +185,7 @@ async def send_to_user(uid: str, payload: dict) -> int:
             log.warning("uid %s 推播回應 %s", uid, code)
     # 最近一則的送達結果，設定卡顯示「最近一則：○○，送達 1／2 台」（UX-07）
     await r.hset(f"user:{uid}:push_last", mapping={"ts": int(time.time() * 1000), "title": payload.get("title", "")[:60],
-                                                   "ok": ok, "total": len(codes)})
+                                                   "ok": ok, "total": len(codes) + app_n})
     await r.expire(f"user:{uid}:push_last", 30 * 86400)
     if ok:
         await r.execute_command("TS.INCRBY", PUSH_TS, ok, "TIMESTAMP", int(time.time()) * 1000,
