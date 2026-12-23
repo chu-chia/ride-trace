@@ -1,0 +1,6 @@
+# 由 xcodegen／install.sh 產生
+*.xcodeproj
+RideTrace/Info.plist
+# 簽章的 Team ID，只留在自己的電腦
+Local.xcconfig
+build/

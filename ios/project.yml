@@ -1,0 +1,80 @@
+# 騎跡 iPhone App 的 Xcode 專案設定。.xcodeproj 不進版控，由 XcodeGen 產生：cd ios && xcodegen
+name: RideTrace
+options:
+  bundleIdPrefix: io.github.chu-chia
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Local.xcconfig      # 簽章的 Team ID，只在這台電腦（install.sh 產生，不進版控）
+  Release: Local.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  RideTrace:
+    type: application
+    platform: iOS
+    sources: [RideTrace]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.chu-chia.ridetrace
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: RideTrace/Info.plist
+      properties:
+        CFBundleDisplayName: 騎跡
+        CFBundleDevelopmentRegion: zh-Hant
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        RTServer: https://node.tail866fc3.ts.net:8443
+        UIBackgroundModes: [location]
+        NSLocationWhenInUseUsageDescription: 騎乘時把你的位置分享給同一趟的隊友，並記錄軌跡。按下「開始回報」後，鎖螢幕或切到別的 App 也會繼續，直到你停止或行程結束。
+        NSPhotoLibraryUsageDescription: 選擇要上傳的圖片。
+        NSCameraUsageDescription: 拍照上傳。
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true      # 只給模擬器連本機測試用；正式機是 https
+        UILaunchScreen:
+          UIColorName: Launch
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+  RideTraceTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [RideTraceTests]
+    dependencies: [{target: RideTrace}]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+  RideTraceE2E:          # 模擬器整趟測試：要先開本機測試用的後端，說明見 ios/README.md
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [RideTraceE2E]
+    dependencies: [{target: RideTrace}]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
+schemes:
+  E2E:
+    build:
+      targets: {RideTrace: all, RideTraceE2E: [test]}
+    test:
+      targets: [RideTraceE2E]
+  RideTrace:
+    build:
+      targets: {RideTrace: all, RideTraceTests: [test]}
+    test:
+      targets: [RideTraceTests]
