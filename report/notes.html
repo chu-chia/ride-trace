@@ -91,8 +91,8 @@ nav a.on{background:var(--accent);color:#000}
 <p>軌跡、事件、聊天都是 Stream，ID 就是毫秒時間戳，XRANGE 依時間取就好，不用另外建索引。速度海拔是 TimeSeries，一個 TS.MRANGE 取全隊，順便每 30 秒平均一點。</p></section>
 
 <section id="n12"><h2><i>12</i>足跡與鄉鎮<small>70 秒</small></h2>
-<span class="do">右邊是我一整年的足跡：點亮 298 個鄉鎮</span>
-<p>這是我一年 358 天、16.5 萬個點的真實資料。地圖切成 160 公尺的格子：去過的格子放 Set，選日期就 SUNION；熱力圖是 Sorted Set 計數；格子在哪個鄉鎮用 GEOSHAPE 多邊形索引查。</p>
+<span class="do">右邊是足跡頁（畫面是合成的示範資料）</span>
+<p>實際系統裡有我一年 16.5 萬個點；公開的展示頁換成合成資料，不放真實足跡。地圖切成 160 公尺的格子：去過的格子放 Set，選日期就 SUNION；熱力圖是 Sorted Set 計數；格子在哪個鄉鎮用 GEOSHAPE 多邊形索引查。</p>
 <p>SADD 的回傳值直接回答「是不是第一次點亮」，不用先查再寫。</p>
 <span class="do">切到「熱力圖」</span></section>
 

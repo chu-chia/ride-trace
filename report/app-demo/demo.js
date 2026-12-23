@@ -85,7 +85,7 @@
   const wantFp = page === 'index' || page === 'footprint';
   const ready = Promise.all([wantFp ? load('footprint') : null, ['footprint', 'login', 'settings', 'about'].includes(page) ? null : load(id ? `${page}-${id}` : page), live && id ? load(`trip-${id}`) : null])
     .then(([fp, own, liveData]) => {
-      if (page === 'index' && fp) delete fp.http['GET /api/me'];  // 首頁：身分用展示帳號（進行中的行程），足跡卡片用 wei 的
+      if (page === 'index' && fp) delete fp.http['GET /api/me'];  // 首頁：身分用展示帳號（進行中的行程），足跡卡片用合成的 footprint.json
       const sets = [own, page === 'war' ? liveData : null, fp].filter(Boolean);
       return { sets, ws: liveData?.ws || own?.ws || null, wsT0: liveData?.t0 || own?.t0 || loadedAt };
     });

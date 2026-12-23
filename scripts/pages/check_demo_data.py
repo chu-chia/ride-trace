@@ -1,15 +1,14 @@
 """檢查 report/demo-data/ 有沒有不該公開的東西（發布前跑）：
 - 裝置 ID、登入 token、密碼雜湊、推播訂閱
 - 私人行程（不在允許清單裡的行程編號）
-- 足跡資料比格子（0.0015 度）更精確的座標
-有問題就 exit 1。"""
+- 真實足跡（footprint.json 只能是合成資料）
+有問題就 exit 1；GitHub Actions 發布前也會跑。"""
 import json
 import re
 import sys
 from pathlib import Path
 
 D = Path(__file__).resolve().parents[2] / "report" / "demo-data"
-CELL = 0.0015
 BAD_KEYS = {"device_id", "pw", "password", "token", "endpoint", "p256dh", "auth"}
 problems = []
 
@@ -45,14 +44,13 @@ for f in sorted(D.glob("*.json")):
             if str(t.get("id")) not in allowed:
                 problems.append(f"index.json: 行程清單有 {t.get('id')} {t.get('name')}")
     if f.name == "footprint.json":
-        for key, rec in data["http"].items():
-            if "/api/footprint/lines" in key:
-                coords = rec["body"]["geometry"]["coordinates"]
-                for line in coords[:2000]:
-                    for lon, lat in line:
-                        if abs((lon / CELL - 0.5) - round(lon / CELL - 0.5)) > 1e-3 or abs((lat / CELL - 0.5) - round(lat / CELL - 0.5)) > 1e-3:
-                            problems.append(f"footprint.json: 軌跡線座標沒吸附到格子 {lon},{lat}")
-                            break
+        # 足跡只能是 make_fake_footprint.py 產生的
+        if data.get("synthetic") is not True:
+            problems.append("footprint.json: 不是合成資料（沒有 synthetic 標記），請用 scripts/pages/make_fake_footprint.py 產生")
+        me = data["http"].get("GET /api/me", {}).get("body", {})
+        if me.get("username") != "demo_wei":
+            problems.append(f"footprint.json: 帳號不是展示帳號（{me.get('username')}）")
+        for key in data["http"]:
             if "/api/me/heat/detail" in key:
                 problems.append("footprint.json: 有熱力圖原始點 /api/me/heat/detail")
 
