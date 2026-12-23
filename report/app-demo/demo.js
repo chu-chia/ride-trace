@@ -81,9 +81,10 @@
   // ---------- 讀錄好的資料 ----------
   const load = (n) => realFetch(DATA + n + '.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const live = page === 'trip' || page === 'war';
+  const src = page === 'race' ? 'trip' : page;   // 競速頁沒有另外錄，用同一個行程的行程頁資料
   // 足跡資料（格子、鄉鎮、熱力圖）約 3 MB，只有首頁和足跡頁要
   const wantFp = page === 'index' || page === 'footprint';
-  const ready = Promise.all([wantFp ? load('footprint') : null, ['footprint', 'login', 'settings', 'about'].includes(page) ? null : load(id ? `${page}-${id}` : page), live && id ? load(`trip-${id}`) : null])
+  const ready = Promise.all([wantFp ? load('footprint') : null, ['footprint', 'login', 'settings', 'about'].includes(page) ? null : load(id ? `${src}-${id}` : src), live && id ? load(`trip-${id}`) : null])
     .then(([fp, own, liveData]) => {
       if (page === 'index' && fp) delete fp.http['GET /api/me'];  // 首頁：身分用展示帳號（進行中的行程），足跡卡片用合成的 footprint.json
       const sets = [own, page === 'war' ? liveData : null, fp].filter(Boolean);
