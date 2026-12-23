@@ -24,6 +24,10 @@ try {
   docker info *> $null
   if ($LASTEXITCODE) { exit 0 }  # Docker Desktop 還沒起來，下一分鐘再說
 
+  # 每天第一次跑的時候先備份 Redis；備份出錯不能擋住部署
+  try { & (Join-Path $PSScriptRoot 'backup.ps1') -Root $Root } catch { Log "備份：出錯 $($_.Exception.Message)" }
+  Set-Location $Root
+
   function Healthy { try { return (Invoke-WebRequest 'http://127.0.0.1:8750/api/health' -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200 } catch { return $false } }
 
   git fetch --quiet origin main 2>&1 | Out-Null

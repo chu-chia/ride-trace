@@ -214,6 +214,14 @@ api('/api/health').then((h) => {
     $('#deployVer').append(document.createElement('br'), `最新版 ${d.blocked.commit.slice(0, 7)} 沒通過檢查，沒有部署（${d.blocked.subject || ''}）`);
     $('#deployVer').style.color = 'var(--crit-ink)';
   }
+  // Redis 每日備份：太久沒成功要看得到
+  if (h.backup) {
+    const b = h.backup, days = b.at ? Math.floor((Date.now() - b.at) / 86400_000) : null, bad = !b.ok || days === null || days >= 3;
+    const line = document.createElement('span');
+    line.textContent = days === null ? `資料還沒有備份成功過（${b.error}）` : `資料備份：${days ? `${days} 天前` : '今天'}・${(b.bytes / 1048576).toFixed(1)} MB${b.ok ? '' : `，最近一次失敗（${b.error}）`}`;
+    if (bad) line.style.color = 'var(--crit-ink)';
+    $('#deployVer').append(document.createElement('br'), line);
+  }
   $('#deployVer').hidden = false;
 }).catch(() => {});
 $('#lowPower').checked = LOW_POWER;

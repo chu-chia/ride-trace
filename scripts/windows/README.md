@@ -92,8 +92,32 @@ Enable-ScheduledTask 'RideTrace 自動部署'
   - 只有 `web/`：容器是掛載 `web/` 的，不用重建，手機重新整理就是新版。
   - 有 `backend/` 或 `docker-compose.yml`：`docker compose up -d --build`（約 1～3 分鐘）。
 - 寫 `web\deployed.json`（commit、說明、時間、成功與否），再確認 `/api/health` 回的 commit 是新的。
-- 記錄在 `C:\ride-trace-deploy\deploy.log`。同一時間只會跑一個（上一次還在建置時，下一分鐘跳過）。
+- 記錄在 `C:\ride-trace-deploy\deploy.log`（備份也記在這裡）。同一時間只會跑一個（上一次還在建置時，下一分鐘跳過）。
 - 使用者手機的「設定」最下面會顯示「版本 xxxxxxx・時間・說明」；失敗時是紅字「部署失敗（原因）」。
+
+### 每日備份（backup.ps1）
+
+- 自動部署每分鐘會先呼叫它，**不用另外設排程**；當天備份過就馬上結束，失敗隔 30 分鐘再試，不會擋住部署。
+- 流程：`BGSAVE` → `redis-check-rdb` 檢查 → 複製到 `C:\ride-trace-deploy\backup\ride-trace-日期.rdb` → 核對大小。留最近 14 天。
+- 每 7 天用 `tailscale file cp` 傳一份到使用者的 Mac（在 Mac 的「下載」）：這台硬碟壞了也還有。Mac 沒開就隔天再試。**裡面有帳號和 GPS 足跡，不要放到任何雲端。**
+- 結果寫 `web\backup.json`，手機「設定」最下面和 `/api/health` 看得到；3 天沒成功會變紅字。
+- **還原**（會蓋掉現在的資料，先問使用者）：先 `Disable-ScheduledTask 'RideTrace 自動部署'`，再：
+
+  ```powershell
+  cd C:\ride-trace
+  docker compose stop api worker demo redis
+  $f = 'ride-trace-20261224.rdb'   # 要還原哪一天
+  # AOF 開著時 Redis 只讀 AOF，所以要先把 AOF 移開，用 RDB 開起來，再重新打開 AOF
+  docker run --rm -v qiji_redis-data:/data -v C:\ride-trace-deploy\backup:/b alpine sh -c "mv /data/appendonlydir /data/appendonlydir.old; cp /b/$f /data/dump.rdb; chown 999:999 /data/dump.rdb"
+  docker run -d --name rt-restore -v qiji_redis-data:/data redis:8.2 redis-server --appendonly no
+  docker exec rt-restore redis-cli DBSIZE                       # 有數字才繼續
+  docker exec rt-restore redis-cli CONFIG SET appendonly yes    # 用現在的資料重建 AOF
+  docker exec rt-restore redis-cli INFO persistence             # aof_rewrite_in_progress:0、aof_last_bgrewrite_status:ok 才算好
+  docker stop rt-restore; docker rm rt-restore
+  docker compose up -d
+  ```
+
+  確認資料對了，再刪 `appendonlydir.old`、打開排程。
 
 ## 4. 告訴使用者手機要改的地方
 

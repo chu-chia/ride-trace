@@ -10,6 +10,7 @@ __pycache__/
 
 # Windows 自動部署寫的版本檔
 web/deployed.json
+web/backup.json
 
 # 暫時的比較頁（含個人軌跡），不進版控
 web/assets/_*

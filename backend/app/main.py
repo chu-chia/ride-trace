@@ -40,14 +40,14 @@ for mod in (auth, trips, replay, ingest, live, footprint, importer, system, wayp
 @app.get("/api/health")
 async def health():
     info = await r.info("server")
-    return {"ok": True, "redis": info.get("redis_version"), "deploy": deployed()}
+    return {"ok": True, "redis": info.get("redis_version"), "deploy": written("deployed.json"), "backup": written("backup.json")}
 
 
-def deployed() -> dict | None:
-    """Windows 自動部署（scripts/windows/autodeploy.ps1）寫的 web/deployed.json：現在跑的是哪個 commit、什麼時候部署的。
-    Mac 開發機沒有這個檔，回 None。"""
+def written(name: str) -> dict | None:
+    """Windows 正式機的排程（scripts/windows/）寫在 web/ 的狀態檔：deployed.json＝現在跑的是哪個 commit、什麼時候部署的，
+    backup.json＝Redis 上次備份的時間與結果。Mac 開發機沒有這些檔，回 None。"""
     try:
-        return json.loads((WEB_DIR / "deployed.json").read_text(encoding="utf-8-sig"))
+        return json.loads((WEB_DIR / name).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return None
 
